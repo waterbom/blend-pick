@@ -505,3 +505,79 @@ test('LIMEN is linked from the home stay rail, hotel list, admin menu, sitemap r
     assert.ok(redirects.some(r => r.source === from && r.destination === to && r.permanent), from);
   }
 });
+
+test('LIMEN admin refund button validates whole won and explicitly confirms no-refund cancellation', async t => {
+  const config = core.DEFAULT_CONFIG;
+  const standardQuote = { percent: 10, refund: 270000, basis: '테스트 규정', asked: true };
+  const ok = (input, amount) => ({ input, amount, confirms: true });
+  const scenarios = [
+    ok('35000', 35000), ok(' 35,000 ', 35000), ok('300,000', 300000), ok('0', 0),
+    { ...ok('270000', 270000), quote: standardQuote },
+    { ...ok('0', 0), quote: { ...standardQuote, refund: 0 } },
+    ...['', ' ', 'abc', '₩', '-30000', '+30000', '3.5', '3.5만원', '3,5000', '300001', '9007199254740993'].map(input => ({ input, invalid: true })),
+    { input: null }, { input: '35000', cancelReason: true }, { input: '35000', confirms: false },
+    { input: '0', confirms: false },
+  ];
+  const findRefundButton = element => {
+    if (Array.isArray(element)) return element.map(findRefundButton).find(Boolean);
+    if (!element?.props) return undefined;
+    if (element.type === 'button' && element.props.children === '환불 취소') return element;
+    return findRefundButton(element.props.children);
+  };
+
+  for (const spec of scenarios) await t.test(JSON.stringify(spec), async st => {
+    const booking = { id: 'fake-limen-booking', code: 'LM-TEST12', status: 'confirmed', room: 'one',
+      check_in: '2026-12-10', check_out: '2026-12-11', guests: 2, guest_name: '테스트',
+      created_at: '2026-11-28T00:00:00Z', paid_at: '2026-11-28T01:00:00Z', amount: 300000,
+      refund_amount: null, estimate: { refundTerms: '테스트 약관' }, refund: spec.quote };
+    const data = { config, today: '2026-11-28', days: [], bookings: [booking], chart: { one: {}, two: {} },
+      seasonGuide: [], events: [], holidaysUntil: '2028-12-25' };
+    const prompts = [], confirmations = [], posts = [], messages = [];
+    const browser = {
+      prompt(message, defaultValue) {
+        prompts.push({ message, defaultValue });
+        return prompts.length === 1 ? spec.input : spec.cancelReason ? null : ' 테스트 취소 ';
+      },
+      confirm(message) { confirmations.push(message); return spec.confirms; },
+    };
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: browser });
+    st.after(() => {
+      if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+      else delete globalThis.window;
+    });
+    st.mock.method(globalThis, 'fetch', async (url, options) => {
+      assert.equal(url, '/api/admin/limen');
+      if (options?.method === 'POST') posts.push(JSON.parse(options.body));
+      return { ok: true, json: async () => data };
+    });
+    let initialNulls = 0;
+    const { default: Admin } = load('components/limen/Admin.tsx', { react: {
+      ...React, useState: value => [value === null ? [data, config][initialNulls++] : value === 'requested' ? 'confirmed' : value,
+        next => { if (value === '' && typeof next === 'string' && next) messages.push(next); }],
+      useEffect: () => {}, useCallback: fn => fn, useMemo: fn => fn(),
+    } });
+
+    const button = findRefundButton(Admin());
+    assert.ok(button);
+    button.props.onClick();
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(prompts[0].defaultValue, spec.quote?.refund > 0 ? String(spec.quote.refund) : '');
+    if (!spec.quote) assert.match(prompts[0].message, /동의한 환불 규정/);
+    if (spec.quote?.asked) assert.match(prompts[0].message, /손님이 취소를 요청한 날 기준/);
+    if (spec.invalid) {
+      assert.equal(prompts.length, 1);
+      assert.equal(confirmations.length, 0);
+      assert.equal(posts.length, 0);
+      assert.match(messages[0], /환불액|환불 금액/);
+    } else if (spec.amount !== undefined) {
+      assert.deepEqual(posts, [{ action: 'refund', id: booking.id, amount: spec.amount, reason: '테스트 취소', notify: true }]);
+      assert.match(confirmations[0], spec.amount === 0 ? /환불 없이 예약을 취소.*결제금은 돌려주지 않습니다/ : /카드로 환불/);
+      assert.match(messages[0], spec.amount === 0 ? /환불 없이 취소했습니다/ : /환불했습니다/);
+    } else {
+      assert.equal(posts.length, 0);
+      assert.equal(confirmations.length, spec.confirms === false ? 1 : 0);
+    }
+  });
+});

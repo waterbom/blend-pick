@@ -118,16 +118,30 @@ export default function LimenAdmin() {
     if (b.amount === null) return;
     const guide = b.refund
       ? `표준 규정 기준 환불 금액은 ${won(b.refund.refund)}입니다. (${b.refund.basis}${b.refund.asked ? " · 손님이 취소를 요청한 날 기준" : " · 오늘 기준"}${b.refund.percent ? ` → ${b.refund.percent}% 공제` : " → 전액 환불"})\n천재지변·숙소 사정이면 전액을 환불해 주세요.`
-      : "손님이 동의한 취소·환불 규정을 먼저 확인하세요.";
-    const raw = window.prompt(`${b.guest_name}님 예약(${ROOM_NAME[b.room]} ${b.check_in} ~ ${b.check_out})을 취소합니다.\n결제금액은 ${won(b.amount)}입니다. 환불할 금액을 숫자로 입력해 주세요. (0 = 환불 없이 취소)\n${guide}`, String(b.refund ? b.refund.refund : b.amount));
+      : "예약 목록의 ‘동의한 환불 규정’을 먼저 확인한 뒤 금액을 직접 입력해 주세요.";
+    const suggestedAmount = b.refund && b.refund.refund > 0 ? String(b.refund.refund) : "";
+    const raw = window.prompt(`${b.guest_name}님 예약(${ROOM_NAME[b.room]} ${b.check_in} ~ ${b.check_out})을 취소합니다.\n결제금액은 ${won(b.amount)}입니다. 환불액을 원 단위로 입력해 주세요. (예: 35000 또는 35,000 · 0 = 환불 없이 취소)\n${guide}`, suggestedAmount);
     if (raw === null) return;
-    const amount = Number(raw.replace(/[^0-9]/g, ""));
-    if (raw.trim() === "" || !Number.isSafeInteger(amount) || amount > b.amount) { setError(`환불 금액은 0원부터 ${won(b.amount)} 사이로 입력해 주세요.`); return; }
-    const reason = window.prompt("취소 사유를 적어 주세요. (카드사 취소 내역에 남습니다)", b.cancel_requested ? "고객 요청 취소" : "");
+    const value = raw.trim();
+    if (!/^(?:0|[1-9][0-9]*|[1-9][0-9]{0,2}(?:,[0-9]{3})+)$/.test(value)) {
+      setError("환불액을 35000 또는 35,000처럼 원 단위 정수로 입력해 주세요. 환불하지 않으려면 0을 입력해 주세요.");
+      return;
+    }
+    const amount = Number(value.replace(/,/g, ""));
+    if (!Number.isSafeInteger(amount) || amount > b.amount) {
+      setError(`환불 금액은 0원부터 ${won(b.amount)} 사이로 입력해 주세요.`);
+      return;
+    }
+    const noRefund = amount === 0;
+    const reason = window.prompt(noRefund ? "환불 없이 예약을 취소하는 사유를 적어 주세요." : "취소 사유를 적어 주세요. (카드사 취소 내역에 남습니다)", b.cancel_requested ? "고객 요청 취소" : "");
     if (reason === null) return;
     if (reason.trim().length < 2) { setError("취소 사유를 2자 이상 입력해 주세요."); return; }
-    if (!window.confirm(`${won(amount)}을 카드로 환불하고 예약을 취소할까요?\n취소하면 되돌릴 수 없고, 날짜가 다시 열립니다.`)) return;
-    void post({ action: "refund", id: b.id, amount, reason: reason.trim(), notify }, `${b.guest_name}님 예약을 취소하고 ${won(amount)}을 환불했습니다.`);
+    const confirmation = noRefund
+      ? "환불 없이 예약을 취소할까요? 결제금은 돌려주지 않습니다."
+      : `${won(amount)}을 카드로 환불하고 예약을 취소할까요?`;
+    if (!window.confirm(`${confirmation}\n취소하면 되돌릴 수 없고, 날짜가 다시 열립니다.`)) return;
+    const done = noRefund ? `${b.guest_name}님 예약을 환불 없이 취소했습니다.` : `${b.guest_name}님 예약을 취소하고 ${won(amount)}을 환불했습니다.`;
+    void post({ action: "refund", id: b.id, amount, reason: reason.trim(), notify }, done);
   }
   const field = <K extends keyof Config>(key: K, value: Config[K]) => setConfig(c => (c ? { ...c, [key]: value } : c));
   const roomField = <K extends keyof RoomRates>(room: RoomKey, key: K, value: RoomRates[K]) =>
