@@ -33,7 +33,7 @@
     "exceljs": "^4.4.0",
     "jose": "^6.2.2",
     "jsonwebtoken": "^9.0.3",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "nodemailer": "10.2.0",
     "pg": "^8.20.0",
     "react": "19.2.9",
@@ -51,10 +51,8 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
 }
-
-
