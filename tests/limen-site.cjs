@@ -581,3 +581,145 @@ test('LIMEN admin refund button validates whole won and explicitly confirms no-r
     }
   });
 });
+
+test('booking dialog requires consent for the current refund terms without losing guest details', async t => {
+  const a = '테스트 취소·환불 규정 A', b = '테스트 취소·환불 규정 B';
+  const checkIn = '2026-12-10', checkOut = '2026-12-11';
+  const room = { closed: [], taken: [], prices: { [checkIn]: 350000 }, seasons: {} };
+  let snapshot = null, postReply = null, refreshes = 0;
+  const posts = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/limen');
+    if (options?.method === 'POST') {
+      posts.push(JSON.parse(options.body));
+      assert.ok(postReply, 'unexpected reservation submission');
+      return postReply;
+    }
+    refreshes++;
+    return { ok: true, json: async () => snapshot };
+  });
+  const renderWithHooks = () => {
+    const hooks = [];
+    let index = 0;
+    return {
+      start(component, arg) { index = 0; return component(arg); },
+      useState(initial) {
+        const slot = index++;
+        if (!(slot in hooks)) hooks[slot] = initial;
+        return [hooks[slot], next => { hooks[slot] = typeof next === 'function' ? next(hooks[slot]) : next; }];
+      },
+      useRef(initial) {
+        const slot = index++;
+        return hooks[slot] ??= { current: initial };
+      },
+    };
+  };
+  const provider = renderWithHooks(), dialog = renderWithHooks();
+  let current = provider, stay;
+  const Booking = load('components/limen/Booking.tsx', {
+    react: { ...React, useState: value => current.useState(value), useRef: value => current.useRef(value),
+      useEffect() {}, useMemo: fn => fn(), useCallback: fn => fn, useContext: () => stay },
+    'next/link': link, 'next/navigation': { useRouter: () => ({ push() { assert.fail('unexpected navigation'); } }) },
+    '@tosspayments/tosspayments-sdk': { loadTossPayments() { assert.fail('must not open a real payment window'); } },
+    '@/lib/analytics': { fbqTrack() {}, commerceParams: () => ({}) },
+    '@/lib/use-meta-event': { useMetaEvent() {} },
+  });
+  const renderProvider = () => {
+    current = provider;
+    stay = provider.start(Booking.StayProvider, { initialConfig: publicDefaults, clientKey: 'mock' }).props.value;
+  };
+  const find = (element, predicate) => {
+    if (Array.isArray(element)) return element.map(child => find(child, predicate)).find(Boolean);
+    if (!element?.props) return undefined;
+    return predicate(element) ? element : find(element.props.children, predicate);
+  };
+  renderProvider();
+  const dialogComponent = Booking.BookingSection().props.children.at(-1).type;
+  const view = () => {
+    current = dialog;
+    return dialog.start(dialogComponent);
+  };
+  const terms = () => find(view(), e => e.props.className === 'lm-consent lm-terms');
+  const checkbox = () => find(terms(), e => e.type === 'input');
+  const submitButton = () => find(view(), e => e.type === 'button' && e.props.type === 'submit');
+  const submit = () => find(view(), e => e.type === 'form').props.onSubmit({ preventDefault() {} });
+  const change = (predicate, value) => find(view(), predicate).props.onChange({ target: { value } });
+  const check = value => checkbox().props.onChange({ target: { checked: value } });
+  const status = () => find(terms(), e => e.props.role === 'status')?.props.children;
+  const selectSnapshot = (text, { pay = true, missing = false } = {}) => {
+    snapshot = { today: '2026-12-01', lastDay: '2027-01-01', config: { ...publicDefaults, refundTerms: text },
+      rooms: { one: room, two: room }, mine: [], phoneVerify: false, pay,
+      ...(missing ? {} : { termsKey: core.termsKey(text) }) };
+  };
+  const refresh = async (...args) => {
+    selectSnapshot(...args);
+    await stay.refresh();
+    renderProvider();
+  };
+  await refresh(a);
+  stay.choose(checkIn); renderProvider(); stay.choose(checkOut); renderProvider();
+  stay.setDialogOpen(true); renderProvider();
+  change(e => e.props.autoComplete === 'name', '테스트 손님');
+  change(e => e.props.autoComplete === 'tel', '010-0000-0000');
+  change(e => e.type === 'textarea', '모의 요청사항');
+  find(view(), e => typeof e.type === 'function' && e.type.name === 'Consent').props.onChange(true);
+
+  assert.equal(submitButton().props.disabled, true);
+  await submit(); assert.equal(posts.length, 0, 'no consent never reaches the API');
+  check(true);
+  await refresh(a);
+  assert.equal(checkbox().props.checked, true, 'same terms refresh preserves the check');
+  assert.equal(submitButton().props.disabled, false);
+  assert.equal(status(), undefined);
+
+  await refresh(b);
+  assert.equal(find(terms(), e => e.type === 'p').props.children, b);
+  assert.equal(checkbox().props.checked, false);
+  assert.equal(submitButton().props.disabled, true);
+  assert.match(status(), /다시 동의/);
+  await submit(); assert.equal(posts.length, 0, 'old consent never reaches the API');
+  await refresh(a);
+  assert.equal(checkbox().props.checked, false, 'A → B → A must not restore consent');
+  await refresh(a, { missing: true });
+  assert.equal(checkbox().props.disabled, true);
+  assert.equal(submitButton().props.disabled, true);
+  await submit(); assert.equal(posts.length, 0, 'missing key never reaches the API');
+
+  await refresh(a);
+  check(true);
+  assert.equal(submitButton().props.disabled, false);
+  const changed = '요금 또는 취소·환불 규정이 변경되었어요. 다시 확인해 주세요.';
+  postReply = { ok: false, status: 409, json: async () => ({ error: changed }) };
+  selectSnapshot(b);
+  const before = refreshes;
+  await submit();
+  assert.equal(refreshes, before + 1, 'server rejection refreshes the calendar');
+  assert.equal(posts[0].termsKey, core.termsKey(a));
+  assert.equal(find(view(), e => e.props.role === 'alert').props.children, changed);
+  renderProvider();
+  assert.equal(checkbox().props.checked, false);
+  assert.equal(submitButton().props.disabled, true);
+
+  check(true);
+  assert.equal(submitButton().props.disabled, false);
+  postReply = { ok: false, status: 503, json: async () => ({ error: '결제 호출 없이 종료하는 모의 응답' }) };
+  await submit();
+  assert.equal(posts.length, 2);
+  const { requestId, ...last } = posts[1];
+  assert.ok(requestId);
+  assert.deepEqual(last, { action: 'reserve', room: 'two', checkIn, checkOut, guests: 2, guestName: '테스트 손님',
+    guestPhone: '01000000000', memo: '모의 요청사항', agreed: true, agreedTerms: true,
+    amount: 350000, termsKey: core.termsKey(b) });
+
+  await refresh(b, { pay: false, missing: true });
+  assert.equal(terms(), undefined, 'request-only flow does not ask for payment terms');
+  assert.equal(submitButton().props.disabled, false);
+  postReply = { ok: true, json: async () => ({ code: 'LM-TEST12', roomName: '투룸', checkIn, checkOut, nights: 1, guests: 2 }) };
+  await submit();
+  assert.equal(posts.length, 3);
+  assert.equal(posts[2].action, 'request');
+  assert.equal(posts[2].agreed, true);
+  assert.equal(Object.hasOwn(posts[2], 'termsKey'), false);
+  assert.equal(Object.hasOwn(posts[2], 'agreedTerms'), false);
+  assert.ok(find(view(), e => e.props.children === '예약 신청이 접수됐어요'));
+});

@@ -29,6 +29,7 @@ type Quote = { nightly: { day: string; price: number | null }[]; total: number |
 
 type Stay = {
   calendar: Calendar | null; config: StayConfig; loadError: string; refresh: () => Promise<void>;
+  termsRevision: number;
   room: RoomKey; setRoom: (room: RoomKey) => void; roomOpen: boolean; maxGuests: number;
   checkIn: string; checkOut: string; guests: number; nights: number; hint: string;
   setGuests: (n: number) => void; choose: (day: string) => void; reset: () => void;
@@ -49,7 +50,7 @@ export function useStay() {
 }
 
 export function StayProvider({ initialConfig, initialPay = false, clientKey = "", children }: { initialConfig: StayConfig; initialPay?: boolean; clientKey?: string; children: ReactNode }) {
-  const [calendar, setCalendar] = useState<Calendar | null>(null);
+  const [{ calendar, termsRevision }, setCalendarSnapshot] = useState<{ calendar: Calendar | null; termsRevision: number }>({ calendar: null, termsRevision: 0 });
   const [loadError, setLoadError] = useState("");
   const [room, setRoomKey] = useState<RoomKey>("two");
   const [checkIn, setIn] = useState(""), [checkOut, setOut] = useState(""), [guestCount, setGuestCount] = useState(2), [hint, setHint] = useState("");
@@ -62,7 +63,12 @@ export function StayProvider({ initialConfig, initialPay = false, clientKey = ""
       const data: Calendar = await response.json();
       if (!response.ok) throw Error("load failed");
       if (current !== serial.current) return;
-      setCalendar(data); setLoadError("");
+      // 규정이 A → B → A로 되돌아와도 A에 했던 이전 동의는 되살리지 않는다.
+      setCalendarSnapshot(previous => ({
+        calendar: data,
+        termsRevision: previous.termsRevision + (previous.calendar?.termsKey === data.termsKey ? 0 : 1),
+      }));
+      setLoadError("");
       // 새 달력에서 고른 날짜가 막혔으면(다른 예약이 먼저 잡힘) 선택을 비운다
       const { room: key, checkIn: start, checkOut: end } = picked.current;
       if (start) {
@@ -136,7 +142,7 @@ export function StayProvider({ initialConfig, initialPay = false, clientKey = ""
   const pay = (calendar ? calendar.pay : initialPay) && !!clientKey;
   const payNow = pay && !!calendar && typeof quote?.total === "number";
   const value: Stay = {
-    calendar, config, loadError, refresh, room, setRoom, roomOpen, maxGuests, checkIn, checkOut, guests, nights, hint, setGuests, choose, reset,
+    calendar, config, loadError, refresh, termsRevision, room, setRoom, roomOpen, maxGuests, checkIn, checkOut, guests, nights, hint, setGuests, choose, reset,
     selectable, canCheckout, priceOf, seasonOf, quote, fromPrice, dialogOpen, setDialogOpen, pay, payNow, clientKey,
   };
   return <StayContext.Provider value={value}>{children}</StayContext.Provider>;
@@ -368,18 +374,24 @@ function StatusCard({ booking, onCancel, busy }: { booking: StayBooking; onCance
 
 // 결제창에서 사용자가 직접 닫았을 때 토스가 알려주는 코드
 const PAY_CANCEL_CODES = ["USER_CANCEL", "PAY_PROCESS_CANCELED", "PAY_PROCESS_ABORTED"];
+const TERMS_CHANGED_NOTICE = "취소·환불 규정이 바뀌었어요. 변경된 내용을 확인하고 다시 동의해 주세요.";
+const TERMS_UNAVAILABLE_NOTICE = "취소·환불 규정을 확인할 수 없어요. 다시 불러와 주세요.";
 
 // 예약 창 — 휴대폰에서는 아래에서 올라오는 시트, 넓은 화면에서는 가운데 창.
 // 카드 결제 일정: 예약자 정보 + 환불 규정 동의 → 날짜를 잡고 토스 결제창을 연다 → 결과 화면(/hotel/limen/result)에서 승인.
 // 신청 일정: 예약자 정보만 받고 바로 접수 완료를 보여 준다.
 function RequestDialog() {
-  const { calendar, config, room, checkIn, checkOut, guests, nights, quote, dialogOpen, setDialogOpen, refresh, reset, payNow, clientKey } = useStay();
+  const { calendar, config, room, checkIn, checkOut, guests, nights, quote, dialogOpen, setDialogOpen, refresh, reset, payNow, clientKey, termsRevision } = useStay();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null), requestId = useRef(""), sending = useRef(false), closedByCode = useRef(false);
-  const [name, setName] = useState(""), [phone, setPhone] = useState(""), [memo, setMemo] = useState(""), [agree, setAgree] = useState(false), [terms, setTerms] = useState(false);
+  const [name, setName] = useState(""), [phone, setPhone] = useState(""), [memo, setMemo] = useState(""), [agree, setAgree] = useState(false);
+  const [acceptedTermsRevision, setAcceptedTermsRevision] = useState<number | null>(null);
   const [code, setCode] = useState(""), [verified, setVerified] = useState(""), [notice, setNotice] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [done, setDone] = useState<StayBooking | null>(null), [copied, setCopied] = useState(false), [paying, setPaying] = useState(false);
   const digits = phone.replace(/[^0-9]/g, ""), needVerify = !!calendar?.phoneVerify, isVerified = !needVerify || verified === digits;
+  const termsKey = calendar?.termsKey;
+  const acceptedTermsKey = acceptedTermsRevision === termsRevision ? termsKey : undefined;
+  const termsChanged = acceptedTermsRevision !== null && acceptedTermsRevision !== termsRevision;
 
   useEffect(() => {
     const el = dialog.current;
@@ -423,6 +435,10 @@ function RequestDialog() {
     e.preventDefault();
     if (sending.current) return;
     if (!isVerified) { setError("휴대폰 인증을 먼저 완료해 주세요."); return; }
+    if (payNow && !acceptedTermsKey) {
+      setError(!termsKey ? TERMS_UNAVAILABLE_NOTICE : termsChanged ? TERMS_CHANGED_NOTICE : "취소·환불 규정을 확인하고 동의해 주세요.");
+      return;
+    }
     sending.current = true; setBusy(true); setError("");
     let orderId = "";
     try {
@@ -436,7 +452,7 @@ function RequestDialog() {
         return;
       }
       // 1) 서버가 금액·규정을 다시 확인하고 날짜를 15분 동안 잡는다
-      const order = await api<StayOrder>({ action: "reserve", ...guest, agreedTerms: terms, amount: quote.total, termsKey: calendar?.termsKey });
+      const order = await api<StayOrder>({ action: "reserve", ...guest, agreedTerms: true, amount: quote.total, termsKey: acceptedTermsKey });
       orderId = order.orderId;
       if (!order.payable || typeof order.amount !== "number") { router.push(`/hotel/limen/result?orderId=${encodeURIComponent(order.orderId)}`); return; }
       try { sessionStorage.setItem("limen-last-order", order.orderId); } catch { /* 저장소를 못 써도 결제는 진행된다 */ }
@@ -515,7 +531,11 @@ function RequestDialog() {
             {payNow && <div className="lm-consent lm-terms">
               <b>취소·환불 규정</b>
               <p tabIndex={0}>{config.refundTerms}</p>
-              <label><input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} /><span><b>[필수]</b> 위 취소·환불 규정을 확인했고 동의합니다.</span></label>
+              <label><input type="checkbox" checked={!!acceptedTermsKey} disabled={!termsKey}
+                onChange={e => setAcceptedTermsRevision(e.target.checked && termsKey ? termsRevision : null)} /><span><b>[필수]</b> 위 취소·환불 규정을 확인했고 동의합니다.</span></label>
+              {!termsKey && <div className="lm-form-notice"><span role="status">{TERMS_UNAVAILABLE_NOTICE}</span>{" "}
+                <button type="button" className="lm-btn lm-btn-line" onClick={() => void refresh()}>다시 불러오기</button></div>}
+              {termsKey && termsChanged && <div className="lm-form-notice" role="status">{TERMS_CHANGED_NOTICE}</div>}
             </div>}
             <Consent checked={agree} onChange={setAgree} />
           </fieldset>
@@ -523,7 +543,7 @@ function RequestDialog() {
           {error && <p className="lm-form-error" role="alert">{error}</p>}
           {payNow && typeof quote?.total === "number"
             ? <>
-              <button type="submit" className="lm-btn lm-btn-dark lm-btn-block" disabled={busy || !agree || !terms || !nights}>{busy ? "결제 준비 중…" : `${won(quote.total)} 결제하기`}</button>
+              <button type="submit" className="lm-btn lm-btn-dark lm-btn-block" disabled={busy || !agree || !acceptedTermsKey || !nights}>{busy ? "결제 준비 중…" : `${won(quote.total)} 결제하기`}</button>
               <p className="lm-sheet-fine">토스페이먼츠 결제창에서 카드로 결제해요. 결제가 끝나면 바로 예약이 확정됩니다.</p>
             </>
             : <>
