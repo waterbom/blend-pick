@@ -1,9 +1,9 @@
 'use client';
 type Day={day:string;price:number;season:string;available:boolean;occupied:boolean};
-type Props={current:Date;today?:string;dates:Day[];month:number;busy:boolean;selling:boolean;checkIn:string;checkOut:string;available:(day:string)=>boolean;canOut:(day:string)=>boolean;onChoose:(day:string)=>void;onMonth:(delta:number)=>void;onReset:()=>void};
+type Props={baseGuests?:number; cleaningFee?:number; current:Date;today?:string;dates:Day[];month:number;busy:boolean;selling:boolean;checkIn:string;checkOut:string;available:(day:string)=>boolean;canOut:(day:string)=>boolean;onChoose:(day:string)=>void;onMonth:(delta:number)=>void;onReset:()=>void};
 const weekdays=['일','월','화','수','목','금','토'];
 const compactDate=(day:string)=>{const d=new Date(day+'T00:00:00Z');return `${d.getUTCMonth()+1}.${d.getUTCDate()} (${weekdays[d.getUTCDay()]})`;};
-export default function BookingCalendar({current,today,dates,month,busy,selling,checkIn,checkOut,available,canOut,onChoose,onMonth,onReset}:Props){
+export default function BookingCalendar({baseGuests,cleaningFee,current,today,dates,month,busy,selling,checkIn,checkOut,available,canOut,onChoose,onMonth,onReset}:Props){
  const year=current.getUTCFullYear(),mo=current.getUTCMonth(),count=new Date(Date.UTC(year,mo+1,0)).getUTCDate(),leading=current.getUTCDay();
  const monthKey=`${year}-${String(mo+1).padStart(2,'0')}`;
  const monthAvailable=dates.filter(d=>d.day.startsWith(monthKey)&&available(d.day));
@@ -34,6 +34,6 @@ export default function BookingCalendar({current,today,dates,month,busy,selling,
   </div>
   <p className="date-hint" role="status"><span className="dg-hint-icon" aria-hidden="true">{nights?'✓':'↗'}</span>{!selling?'예약 가능한 날짜가 열리면 요금이 표시됩니다.':nights?`${nights}박 ${nights+1}일 선택 완료 · 인원과 옵션을 확인해 주세요.`:checkIn?'이제 퇴실일을 선택해 주세요. 퇴실일 요금은 제외됩니다.':'입실일과 퇴실일을 차례로 선택해 주세요.'}</p>
   <div className="stay-date-cards"><div className={checkIn?'has-date':''}><small>입실 <span>15:00</span></small><strong>{checkIn?compactDate(checkIn):'날짜 선택'}</strong></div><span className="dg-stay-length">{nights?`${nights}박`:'→'}</span><div className={checkOut?'has-date':''}><small>퇴실 <span>11:00</span></small><strong>{checkOut?compactDate(checkOut):'날짜 선택'}</strong></div></div>
-  <div className="dg-calendar-bottom"><span>1박 · 기준 6인 / 추가 옵션 별도</span><button type="button" className="text-button" disabled={busy||!checkIn} onClick={onReset}>선택 초기화 ↺</button></div>
+  <div className="dg-calendar-bottom"><span>1박{baseGuests && ` · 기준 ${baseGuests}인`} / {cleaningFee ? `청소비 ${cleaningFee.toLocaleString('ko-KR')}원 · ` : ''}추가 옵션 별도</span><button type="button" className="text-button" disabled={busy||!checkIn} onClick={onReset}>선택 초기화 ↺</button></div>
  </div>;
 }

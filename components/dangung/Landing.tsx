@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react';
 import DangungGallery from '@/components/dangung/Gallery';
 import DangungNotice from '@/components/dangung/Notice';
+import PartyRoom from '@/components/dangung/PartyRoom';
+import { StayOccupancy } from '@/components/dangung/Availability';
 import RoomSlideshow from '@/components/dangung/RoomSlideshow';
 import { getPhoto, photoPath, photoSrcSet } from '@/components/dangung/Photos';
 import { dangungBlogPosts, dangungBlogSearch } from '@/lib/dangung-blog-posts';
@@ -44,7 +46,7 @@ export function DangungHero() {
       <div>
         <span className="dgs-kicker">DANGUNG · PRIVATE HANOK</span>
         <h1 id="dangung-title">단궁</h1>
-        <p>경기 / 양주 <span>독채 한옥 스테이</span></p>
+        <p>경기 / 양주 <span>독채 한옥 스테이 · 파티룸</span></p>
       </div>
       <div className="dgs-title-note">
         <p>한옥의 결, 정원의 사계절.<br/>함께 머물기에 더 좋은 하루.</p>
@@ -58,6 +60,7 @@ export function DangungNavigation() {
   return <nav className="dgs-nav" aria-label="단궁 페이지 바로가기"><div>
     <a href="#stay-story" aria-current="location">스테이 소개</a>
     <a href="#rooms">객실 선택</a>
+    <a href="#party-room">파티룸</a>
     <a href="#location">위치·안내</a>
     <a href="#stay">예약 안내</a>
     <a href="#blog">블로그</a>
@@ -71,7 +74,7 @@ export function DangungIntro() {
       <div className="dgs-about-copy">
         <span className="dgs-kicker">ABOUT THE STAY</span>
         <h2 id="dgs-story-title" className="dgs-story-title">한옥의 시간이 흐르는 곳,<br/>우리만의 하루가 시작됩니다.</h2>
-        <div className="dgs-prose"><p>정원을 따라 시선이 머무는 곳에 단궁이 있습니다. 길게 이어진 처마와 너른 잔디, 계절마다 달라지는 나무의 빛깔. 바쁘게 채우던 하루에서 한 걸음 떨어져, 함께 온 사람들과 천천히 시간을 보내보세요.</p><p>가족이 둘러앉아 식사하고, 친구와 처마 아래에서 이야기를 나누는 저녁. 단궁은 기준 6인부터 최대 16인까지 함께 머물 수 있는 한옥 독채입니다. 익숙한 사람들과 새로운 풍경 속에서 보내는 하루를 준비했습니다.</p></div>
+        <div className="dgs-prose"><p>정원을 따라 시선이 머무는 곳에 단궁이 있습니다. 길게 이어진 처마와 너른 잔디, 계절마다 달라지는 나무의 빛깔. 바쁘게 채우던 하루에서 한 걸음 떨어져, 함께 온 사람들과 천천히 시간을 보내보세요.</p><p>가족이 둘러앉아 식사하고, 친구와 처마 아래에서 이야기를 나누는 저녁. 단궁은 최대 16인까지 함께 머물 수 있는 한옥 독채입니다. 익숙한 사람들과 새로운 풍경 속에서 보내는 하루를 준비했습니다.</p></div>
       </div>
       <Photo id={6} className="dgs-about-photo" sizes={WIDE} caption="잔디 정원 — 한옥으로 둘러싸인 마당"/>
     </div>
@@ -115,11 +118,13 @@ export function DangungStory() {
 
     <section className="dgs-section" id="rooms" aria-labelledby="rooms-heading">
       <div className="dgs-section-heading"><div><span className="dgs-kicker">SELECT ROOM</span><h2 id="rooms-heading">객실 선택</h2></div><span className="dgs-small">한옥 독채 1개 타입</span></div>
-      <article className="dgs-room-detail"><RoomSlideshow/><div className="dgs-room-description"><span className="dgs-kicker">PRIVATE HOUSE</span><h3>단궁 독채</h3><p>한옥과 정원, 함께 쉬는 하루.</p><dl><div><dt>이용 인원</dt><dd>기준 6인 / 최대 16인</dd></div><div><dt>체크인 / 체크아웃</dt><dd>15:00 / 11:00</dd></div><div><dt>공간</dt><dd>침실 · 거실 · 주방 · 다이닝 · 욕실</dd></div></dl><a href="#booking" className="dgs-room-select">날짜 선택하고 예약하기 <span aria-hidden="true">→</span></a></div></article>
+      <article className="dgs-room-detail"><RoomSlideshow/><div className="dgs-room-description"><span className="dgs-kicker">PRIVATE HOUSE</span><h3>단궁 독채</h3><p>한옥과 정원, 함께 쉬는 하루.</p><dl><div><dt>이용 인원</dt><dd><StayOccupancy/></dd></div><div><dt>체크인 / 체크아웃</dt><dd>15:00 / 11:00</dd></div><div><dt>공간</dt><dd>침실 · 거실 · 주방 · 다이닝 · 욕실</dd></div></dl><a href="#booking" className="dgs-room-select">날짜 선택하고 예약하기 <span aria-hidden="true">→</span></a></div></article>
       <div className="dgs-mini-heading dgs-room-gallery-heading"><h3>객실 자세히 보기</h3><div className="dgs-gallery-arrows"><button id="rooms-prev" type="button" aria-label="이전 객실 사진" aria-controls="room-gallery">←</button><button id="rooms-next" type="button" aria-label="다음 객실 사진" aria-controls="room-gallery">→</button></div></div>
       <div className="dgs-room-gallery" id="room-gallery" role="region" aria-label="단궁 객실 사진" tabIndex={0}>{[8, 9, 11, 12, 10, 13, 14].map(id => <Photo id={id} key={id} sizes="(max-width: 600px) 64vw, 260px"/>)}</div>
       <p className="dgs-small dgs-room-help">인원에 맞는 침실·침구 구성이 궁금하다면 <a href={chat} target="_blank" rel="noopener noreferrer">객실 구성 상담 ↗</a></p>
     </section>
+
+    <PartyRoom contact={chat} dayOffers="both" daytimeCleaning={true}/>
 
     <section className="dgs-section" id="food" aria-labelledby="dgs-food-title">
       <div className="dgs-section-heading"><div><span className="dgs-kicker">TABLE & EXPERIENCE</span><h2 id="dgs-food-title">함께 먹고, 오래 머물고</h2></div></div>
@@ -143,7 +148,7 @@ export function DangungGuide() {
 
     <section className="dgs-section" id="stay" aria-labelledby="dgs-notice-title">
       <div className="dgs-section-heading"><div><span className="dgs-kicker">NOTICE</span><h2 id="dgs-notice-title">예약 전 안내</h2></div></div>
-      <dl className="dgs-stay-facts"><div><dt>입실 / 퇴실</dt><dd>15:00 / 11:00</dd></div><div><dt>기준 / 최대 인원</dt><dd>6인 / 16인</dd></div><div><dt>얼리 체크인</dt><dd>불가</dd></div><div><dt>반려동물</dt><dd>동반 불가</dd></div></dl>
+      <dl className="dgs-stay-facts"><div><dt>입실 / 퇴실</dt><dd>15:00 / 11:00</dd></div><div><dt>기준 / 최대 인원</dt><dd><StayOccupancy/></dd></div><div><dt>얼리 체크인</dt><dd>불가</dd></div><div><dt>반려동물</dt><dd>동반 불가</dd></div></dl>
       <details className="dgs-details"><summary>야외 활동과 소품 반입 안내</summary><p>잔디를 훼손하지 않는 범위에서 촬영장비, 휴대용 풀장, 기념일 소품을 가져올 수 있습니다. 물품 대여·제공은 아니며 설치와 철거까지 직접 진행해 주세요. 음악·야외 활동의 허용 시간과 음량은 사전에 협의해 주세요.</p></details>
       <DangungNotice/>
       <details className="dgs-details" id="memory"><summary>숙박 외 촬영대관 안내</summary><p>한옥과 정원에서 남기는 우정 사진, 가족사진, 커플 스냅. 이용 공간·시간·대관료와 촬영 서비스 포함 여부는 별도로 문의해 주세요.</p><div className="dgs-memory-grid">{[20, 21, 22].map(id => <Photo id={id} key={id} sizes="(max-width: 600px) 30vw, 250px" caption={false}/>)}</div><a className="dgs-text-link" href={chat} target="_blank" rel="noopener noreferrer">촬영대관 문의 ↗</a></details>

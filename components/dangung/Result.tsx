@@ -96,6 +96,7 @@ export default function DangungResult() {
       <p>{order.buyerName}님 · 결제 금액 <strong>{money(order.amount)}</strong></p>
       <dl className="dg-result-amounts">
         <div><dt>숙박료</dt><dd>{money(order.quote.lodging)}</dd></div>
+        {!!order.quote.cleaning && <div><dt>청소비</dt><dd>{money(order.quote.cleaning)}</dd></div>}
         <div><dt>추가 인원</dt><dd>{money(order.quote.extra)}</dd></div>
         <div><dt>바비큐 세팅</dt><dd>{(order.quote.selectedOptions?.bbq ?? order.quote.bbq > 0) ? money(order.quote.bbq) : '미선택'}</dd></div>
         <div><dt>64인치 모니터</dt><dd>{(order.quote.selectedOptions?.monitor ?? order.quote.monitor > 0) ? money(order.quote.monitor) : '미선택'}</dd></div>

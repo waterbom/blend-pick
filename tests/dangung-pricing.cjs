@@ -93,3 +93,43 @@ test('season revision atomically updates generated dates while preserving bookin
   assert.equal((await roll(pool,{launch:true,now})).revised,false);
  }finally{await db.close();}
 });
+
+test('offer rollout changes future automatic rates and new quotes, retaining seasonal rules and established reservations',async()=>{
+ const db=new PGlite(),query=(sql,args)=>db.query(sql,args);
+ const pool={query,connect:async()=>({query,release(){}})};
+ const now=new Date('2026-11-30T02:30:00Z'),api=service(pool,{}, {now:()=>now});
+ try{
+  await db.exec(fs.readFileSync('scripts/dangung.sql','utf8'));
+  await query('UPDATE dangung_settings SET config=config || $1::jsonb',[JSON.stringify(APPROVED_SETTINGS)]);
+  await roll(pool,{launch:true,now});
+  const old=await api.calendar();
+  const reserveInput={checkIn:'2026-12-01',checkOut:'2026-12-02',guests:8,bbq:false,memo:'',buyerName:'격리 테스트',buyerPhone:'01000000000',requestId:require('node:crypto').randomUUID(),agreed:true};
+  const oldQuote=await api.getQuote(reserveInput);
+  const saved=await api.reserve({...reserveInput,version:oldQuote.version,amount:oldQuote.total},'test-owner');
+  await api.setDates({start:'2026-12-05',end:'2026-12-06',weekdayPrice:550000,weekendPrice:550000,season:'일반 · 금·토',available:true});
+  await api.setDates({start:'2026-12-07',end:'2026-12-08',weekdayPrice:370000,weekendPrice:370000,season:'판매 중지',available:false});
+  assert.equal((await roll(pool,{now})).offerRatesChanged,false);
+  const rolled=await roll(pool,{launch:true,offerRates:true,now});assert.equal(rolled.offerRatesChanged,true);assert.ok(rolled.offerRatesRepriced>0);
+  const after=await api.calendar(),get=day=>after.dates.find(d=>d.day===day);
+  assert.equal(after.config.baseGuests,8);assert.equal(after.config.cleaningFee,50000);assert.equal(after.config.extraGuestFee,20000);
+  for(const [day,price] of [['2026-12-02',290000],['2026-12-04',350000],['2026-12-05',550000],['2026-12-07',370000],['2026-12-24',390000],['2027-07-25',440000],['2027-07-30',500000]])assert.equal(get(day).price,price,day);
+  assert.equal(get('2026-12-07').available,false);
+  assert.equal(get('2026-12-01').occupied,true);
+  const oldSaved=await api.status(saved.id,'test-owner');assert.equal(oldSaved.amount,490000);assert.equal(oldSaved.quote.cleaning,undefined);
+  const oldRetried=await api.reserve({...reserveInput,version:oldQuote.version,amount:oldQuote.total},'test-owner');assert.equal(oldRetried.id,saved.id);
+  const input={checkIn:'2026-12-02',checkOut:'2026-12-05',guests:8,bbq:false};
+  await assert.rejects(api.getQuote(input),e=>e.status===409&&e.message.includes('새로고침'));
+  const q=await api.getQuote({...input,pricingDisplay:2});
+  assert.equal(q.lodging,930000);assert.equal(q.extra,0);assert.equal(q.cleaning,50000);assert.equal(q.total,980000);assert.equal(q.depositAmount,100000);
+  const q9=await api.getQuote({...input,pricingDisplay:2,guests:9,monitor:true,bbq:true});
+  assert.equal(q9.extra,20000);assert.equal(q9.total,1100000);
+  const stale={...reserveInput,...input,pricingDisplay:2,requestId:require('node:crypto').randomUUID(),version:old.version,amount:q.total};
+  await assert.rejects(api.reserve(stale,'test-owner'),e=>e.status===409);
+  await assert.rejects(api.settings(old.config,old.version),e=>e.status===409);
+  const newSaved=await api.reserve({...stale,version:q.version},'test-owner');
+  assert.equal(newSaved.quote.cleaning,50000);assert.equal(newSaved.amount,980000);
+  assert.equal((await roll(pool,{launch:true,offerRates:true,now})).offerRatesChanged,false);
+  assert.equal((await api.calendar()).version,after.version);
+  assert.equal((await query("SELECT count(*)::int n FROM dangung_audit WHERE action='offer_rates_updated'")).rows[0].n,1);
+ }finally{await db.close();}
+});

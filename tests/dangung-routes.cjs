@@ -17,7 +17,7 @@ test('missing payment configuration prevents new reservation and admin opening',
 test('client response never exposes database errors or secrets',()=>{const m=load('lib/dangung-server.ts',{'@/lib/db-shop':{},'next/headers':{},'@/lib/auth':{}});assert.equal(m.failure(new Error('password=private')).status,503);assert.equal(m.failure(new BookingError('판매 준비 중',409)).status,409);});
 test('published stay content retains all 22 photos and care details',()=>{
  const React=require('react'),{renderToStaticMarkup}=require('react-dom/server'),fs=require('node:fs'),path=require('node:path');
- const {DangungHero,DangungIntro,DangungStory,DangungGuide,DangungClosing}=load('components/dangung/Landing.tsx',{'@/components/dangung/Notice':()=>null});
+ const {DangungHero,DangungIntro,DangungStory,DangungGuide,DangungClosing}=load('components/dangung/Landing.tsx',{'@/components/dangung/Notice':()=>null,'./PartyRoom.module.css':{default:{}},'@/components/dangung/Availability':{StayOccupancy:()=>null}});
  const html=[DangungHero,DangungIntro,DangungStory,DangungGuide,DangungClosing].map(Component=>renderToStaticMarkup(React.createElement(Component))).join('');
  const src=[...html.matchAll(/ src="([^"]+)"/g)].map(m=>m[1]);
  assert.equal(new Set(src).size,22);
@@ -32,7 +32,7 @@ test('published stay content retains all 22 photos and care details',()=>{
   for(const width of [240,720,1200])assert.ok(fs.statSync(`${base}-${width}.webp`).size<original,`photo ${id} ${width}w is lighter than the original`);
  }
  assert.match(html,/침구류는 매일 세탁/);assert.match(html,/단궁 직원이 직접 청소/);
- assert.doesNotMatch(html,/파티룸|DRAFT|전달 예정|초안 검토|제시가/);
+ assert.match(html,/파티룸 데이타임/);assert.doesNotMatch(html,/DRAFT|전달 예정|초안 검토|제시가/);
  // 구간과 바로가기: 메뉴가 가리키는 곳과 예약 안내의 세부 항목이 모두 있다
  for(const id of ['stay-story','four-seasons','materials','highlights','rooms','food','bbq','cafe','location','stay','memory','blog'])assert.ok(html.includes(`id="${id}"`),id);
  // 네 계절과 단궁을 이루는 재료 — 재료는 받은 사진의 한 부분을 가까이 본 것이다
@@ -53,7 +53,7 @@ test('the stay page keeps photographs as they are: no cropping in the body, no d
  // 마우스 오버 표시는 마우스 환경에서만 (터치에서는 누른 뒤에도 남는다)
  for(const line of css.split('\n'))if(/:hover/.test(line))assert.ok(/@media \(hover: hover\)/.test(line),line.slice(0,90));
  const page=fs.readFileSync(path.join(__dirname,'../app/hotel/dangung/page.tsx'),'utf8');
- assert.match(page,/data-dangung-version="2026-11-nature-1"/);assert.match(page,/<DangungIntro\/>/);assert.match(page,/<DangungClosing\/>/);
+ assert.match(page,/data-dangung-version="2026-11-party-room-rates-1"/);assert.match(page,/<DangungIntro\/>/);assert.match(page,/<DangungClosing\/>/);
 });
 test('starting rate excludes lead time, occupied and unavailable nights and respects sales/payment state',()=>{
  const {startingPrice}=load('components/dangung/Availability.tsx');
