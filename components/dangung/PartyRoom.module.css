@@ -14,3 +14,19 @@
 .booking { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 20px; margin-top: 18px; }
 .booking p { margin: 0; font-size: .9rem; line-height: 1.65; }
 @media (max-width: 420px) { .offer { padding: 16px; } }
+.formSection { margin-top: 24px; padding: clamp(16px,3vw,28px); border: 1px solid #d8d2c7; border-radius: 14px; background: #f8f5ec; scroll-margin-top: 170px; }
+.formSection h3 { margin: 5px 0 12px; }
+.formSection p { line-height: 1.6; }
+.form fieldset { display:grid; gap:14px; min-width:0; padding:0; margin:14px 0; border:0; }
+.form label { display:grid; gap:5px; font-weight:600; min-width:0; }
+.form input:not([type=checkbox]), .form select, .form textarea { box-sizing:border-box; width:100%; min-width:0; padding:8px 10px; min-height:44px; border:1px solid #988c78; border-radius:7px; background:#fffdf7; color:#242c25; font:inherit; }
+.formPrices { display:grid; gap:8px; margin:0; padding:14px; background:#fffcf6; border-radius:8px; }
+.formPrices div { display:flex; justify-content:space-between; gap:8px; }
+.formPrices div:last-child { border-top:1px solid #d8d2c7; padding-top:8px; font-weight:700; }
+.formPrices dd { margin:0; }
+.phone { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+.phone button { min-height:44px; padding:0 10px; border:1px solid #988c78; border-radius:7px; }
+.phone label { flex:1 1 100px; }
+.form .consent { display:block; font-size:.9rem; font-weight:400; }
+.form .consent input { margin-right:8px; }
+.receipt { overflow-wrap:anywhere; padding:14px; margin:12px 0; background:#fffdf7; border-radius:8px; }

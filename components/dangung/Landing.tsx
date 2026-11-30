@@ -38,21 +38,27 @@ const MATERIALS: { id: number; name: string; note: string; x: number; y: number;
   { id: 6, name: '잔디', note: '한옥 앞 너른 잔디와 바위 하나', x: 30, y: 62, zoom: 1.7 },
 ];
 
+function SectionArrow() {
+  return <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M8 2.5v10m-4-4 4 4 4-4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+}
+
 export function DangungHero() {
   return <>
     <div className="dgs-breadcrumb"><a href="/hotel">숙박·호텔</a><span aria-hidden="true">/</span><span>단궁</span></div>
-    <DangungGallery/>
-    <div className="dgs-title-row">
-      <div>
-        <span className="dgs-kicker">DANGUNG · PRIVATE HANOK</span>
+    <section className="dgs-hero" aria-labelledby="dangung-title">
+      <div className="dgs-hero-copy">
+        <p className="dgs-kicker">경기 양주 · 한옥 스테이</p>
         <h1 id="dangung-title">단궁</h1>
-        <p>경기 / 양주 <span>독채 한옥 스테이 · 파티룸</span></p>
+        <p className="dgs-hero-lead">정원 너머로,<br/> 한옥에 머무는 하루.</p>
+        <p className="dgs-hero-description">하룻밤을 보낼 독채와 소중한 사람들과의 모임을 위한 파티룸. 원하는 공간을 골라보세요.</p>
+        <div className="dgs-hero-actions" role="group" aria-label="이용 공간 선택">
+          <a href="#booking" className="dgs-hero-cta dgs-hero-cta-primary">독채 예약 <SectionArrow/></a>
+          <a href="#party-booking" className="dgs-hero-cta dgs-hero-cta-secondary">파티룸 예약 <SectionArrow/></a>
+        </div>
+        <a className="dgs-hero-lookup" href="/hotel/dangung/result">내 예약 확인 <span aria-hidden="true">→</span></a>
       </div>
-      <div className="dgs-title-note">
-        <p>한옥의 결, 정원의 사계절.<br/>함께 머물기에 더 좋은 하루.</p>
-        <div className="dgs-title-links"><a href="#booking" className="dgs-title-cta">날짜 보고 예약하기 <span aria-hidden="true">→</span></a><a href="/hotel/dangung/result">내 예약 확인 ↗</a></div>
-      </div>
-    </div>
+      <DangungGallery/>
+    </section>
   </>;
 }
 

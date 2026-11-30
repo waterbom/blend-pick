@@ -15,7 +15,7 @@ export const metadata={
 };
 export default async function DangungPage(){
  if((await currentSite()).key!=='blendpick')notFound();
- return <><Header/><div className="dangung dg-stay-page" data-dangung-version="2026-11-party-room-rates-1"><DangungAvailabilityProvider>
+ return <><Header/><div className="dangung dg-stay-page" data-dangung-version="2026-11-separate-booking-1"><DangungAvailabilityProvider>
   <DangungHero/>
   <DangungNavigation/>
   <main>

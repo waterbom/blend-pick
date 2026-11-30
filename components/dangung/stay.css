@@ -20,7 +20,7 @@
 .dg-stay-page .dgs-kicker { display: block; font-size: 11px; font-weight: 500; letter-spacing: .2em; color: var(--muted); line-height: 1.7; }
 .dg-stay-page .dgs-small { color: var(--muted); font-size: 13px; line-height: 1.8; }
 .dg-stay-page .dgs-text-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 13.5px; color: var(--green); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--line-strong); }
-.dg-stay-page .dgs-breadcrumb, .dg-stay-page .dgs-gallery-bar, .dg-stay-page .dgs-title-row, .dg-stay-page .dgs-nav > div, .dg-stay-page .dgs-intro, .dg-stay-page .dgs-layout, .dg-stay-page .dgs-closing { width: var(--dgs-width); margin-inline: auto; }
+.dg-stay-page .dgs-breadcrumb, .dg-stay-page .dgs-hero, .dg-stay-page .dgs-nav > div, .dg-stay-page .dgs-intro, .dg-stay-page .dgs-layout, .dg-stay-page .dgs-closing { width: var(--dgs-width); margin-inline: auto; }
 .dg-stay-page .dgs-breadcrumb { display: flex; gap: 14px; font-size: 12px; color: var(--muted); padding-block: 16px; }
 
 /* 사진 — 원래 비율 그대로. 설명은 사진 아래 한 줄. */
@@ -30,32 +30,55 @@
 .dg-stay-page .dgs-photo figcaption, .dg-stay-page .dgs-gallery-caption { display: flex; align-items: center; gap: 10px; margin: 11px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); word-break: keep-all; }
 .dg-stay-page .dgs-photo figcaption::before { content: ''; flex: 0 0 18px; height: 1px; background: var(--line-strong); }
 
-/* 첫 화면 — 화면 폭을 채우는 사진 한 장 */
-.dg-stay-page .dgs-gallery { margin: 0; }
-.dg-stay-page .dgs-gallery-main { display: block; width: 100%; height: clamp(320px, 68vh, 760px); padding: 0; border: 0; border-radius: 0; background: var(--paper-deep); overflow: hidden; cursor: zoom-in; }
-.dg-stay-page .dgs-gallery-main img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 56%; }
-.dg-stay-page .dgs-gallery-main[data-fit=contain] img { object-fit: contain; }
-.dg-stay-page .dgs-gallery-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 6px; }
-.dg-stay-page .dgs-gallery-caption { margin: 0; }
+/* 첫 화면: 실제 한옥 사진과 공간 선택을 같은 화면에 둔다. */
+.dg-stay-page .dgs-hero { display: grid; grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); align-items: stretch; margin-bottom: clamp(20px, 3vw, 42px); }
+.dg-stay-page .dgs-hero-copy { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0; padding: clamp(24px, 3.5vw, 56px); color: #faf6e8; background: #252f24; }
+.dg-stay-page .dgs-hero-copy .dgs-kicker { color: #d3c5a3; font-size: 12px; font-weight: 600; letter-spacing: .12em; margin: 0 0 12px; }
+.dg-stay-page .dgs-hero-copy h1 { font: 400 clamp(53px, 6.2vw, 92px)/1.1 var(--serif); margin: 0; letter-spacing: -.02em; }
+.dg-stay-page .dgs-hero-lead { font: 400 clamp(24px, 2.45vw, 38px)/1.38 var(--serif); letter-spacing: -.055em; margin: clamp(18px, 2.15vw, 29px) 0 12px; word-break: keep-all; }
+.dg-stay-page .dgs-hero-description { max-width: 29ch; font-size: clamp(14px, 1.25vw, 16px); line-height: 1.7; color: #deded0; margin: 0; word-break: keep-all; overflow-wrap: break-word; }
+.dg-stay-page .dgs-hero-actions { display: grid; width: 100%; max-width: 360px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: clamp(18px, 2.3vw, 32px); }
+.dg-stay-page .dgs-hero-cta { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-height: 48px; padding-inline: clamp(10px, 1.4vw, 18px); color: #faf6e8; border: 1px solid #929a82; font-size: 14px; line-height: 1.25; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.dg-stay-page .dgs-hero-cta-primary { background: #e5d5af; border-color: #e5d5af; color: #252f24; }
+.dg-stay-page .dgs-hero-actions a:focus-visible, .dg-stay-page .dgs-hero-copy > a:focus-visible { outline: 2px solid #f6e6ba; }
+@media (hover: hover) { .dg-stay-page .dgs-hero-cta-primary:hover { background: #fff0cb; } }
+@media (hover: hover) { .dg-stay-page .dgs-hero-cta-secondary:hover { background: #3a4837; } }
+.dg-stay-page .dgs-hero-lookup { min-height: 44px; display: inline-flex; gap: 8px; align-items: center; color: #deded0; font-size: 12px; text-decoration: underline; text-underline-offset: 4px; margin-top: 6px; }
+.dg-stay-page .dgs-gallery { min-width: 0; margin: 0; display: flex; flex-direction: column; background: var(--paper-deep); }
+.dg-stay-page .dgs-gallery-main { display: block; position: relative; width: 100%; min-height: clamp(360px, 39vw, 510px); flex: 1 1 auto; padding: 0; border: 0; border-radius: 0; background: #30372a; overflow: hidden; cursor: zoom-in; }
+.dg-stay-page .dgs-gallery-main:focus-visible { z-index: 1; outline: 3px solid #fbf5dc; outline-offset: -7px; }
+.dg-stay-page .dgs-gallery-main img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 52% 38%; }
+.dg-stay-page .dgs-gallery-main[data-fit=contain] img { object-fit: contain; object-position: center; }
+.dg-stay-page .dgs-gallery-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0 10px; min-height: 58px; padding: 0 clamp(13px, 2vw, 26px); }
+.dg-stay-page .dgs-gallery-caption { margin: 0; color: var(--soft); }
 .dg-stay-page .dgs-gallery-caption span { font-variant-numeric: tabular-nums; color: var(--ink); }
 .dg-stay-page .dgs-gallery-controls { display: flex; align-items: center; gap: 2px; color: var(--ink); }
 .dg-stay-page .dgs-gallery-controls > button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-size: 17px; }
-.dg-stay-page .dgs-gallery-controls > span { min-width: 58px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.dg-stay-page .dgs-gallery-controls i { font-style: normal; color: var(--muted); margin-left: 3px; }
-.dg-stay-page .dgs-gallery-controls > .dgs-gallery-all { width: auto; margin-left: 10px; padding: 0 0 0 16px; border-left: 1px solid var(--line-strong); font-size: 12.5px; text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--line-strong); }
-
-/* 이름 */
-.dg-stay-page .dgs-title-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 40px; padding-block: clamp(34px, 5vw, 68px) clamp(34px, 4.4vw, 60px); }
-.dg-stay-page .dgs-title-row h1 { font: 400 clamp(48px, 6.6vw, 92px)/1.12 var(--serif); letter-spacing: .1em; margin: 12px 0 20px; }
-.dg-stay-page .dgs-title-row p { font-size: 13.5px; color: var(--muted); margin: 0; }
-.dg-stay-page .dgs-title-row p > span { padding-left: 14px; margin-left: 14px; border-left: 1px solid var(--line-strong); }
-.dg-stay-page .dgs-title-note { text-align: right; }
-.dg-stay-page .dgs-title-note p { font: 400 clamp(17px, 1.55vw, 21px)/1.9 var(--serif); letter-spacing: -.02em; color: var(--soft); }
-.dg-stay-page .dgs-title-links { display: flex; align-items: center; justify-content: flex-end; gap: 22px; margin-top: 20px; }
-.dg-stay-page .dgs-title-links a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--line-strong); }
-.dg-stay-page .dgs-title-links .dgs-title-cta { gap: 12px; padding: 0 22px; border: 1px solid var(--green); color: var(--green); font-size: 14px; text-decoration: none; }
-@media (hover: hover) { .dg-stay-page .dgs-title-links .dgs-title-cta:hover { background: var(--green); color: var(--paper); } }
-.dg-stay-page .dgs-title-links .dgs-title-cta:active { background: var(--green); color: var(--paper); }
+.dg-stay-page .dgs-gallery-controls > span { min-width: 50px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dg-stay-page .dgs-gallery-controls i { font-style: normal; color: var(--soft); margin-left: 2px; }
+.dg-stay-page .dgs-gallery-controls > .dgs-gallery-all { width: auto; margin-left: 5px; padding: 0 0 0 12px; border-left: 1px solid var(--line-strong); font-size: 12px; text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--line-strong); }
+@media (max-width: 980px) {
+  .dg-stay-page .dgs-hero { grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); }
+  .dg-stay-page .dgs-hero-cta { padding-inline: 10px; font-size: 13px; }
+}
+@media (max-width: 740px) {
+  .dg-stay-page .dgs-hero { display: flex; flex-direction: column; width: calc(100% - 32px); }
+  .dg-stay-page .dgs-hero-copy { padding: 21px 19px 12px; }
+  .dg-stay-page .dgs-hero-copy .dgs-kicker { font-size: 10px; margin-bottom: 7px; }
+  .dg-stay-page .dgs-hero-copy h1 { font-size: 44px; }
+  .dg-stay-page .dgs-hero-lead { margin: 12px 0 7px; font-size: 23px; }
+  .dg-stay-page .dgs-hero-lead br { display: none; }
+  .dg-stay-page .dgs-hero-description { max-width: 36ch; font-size: 13px; line-height: 1.55; }
+  .dg-stay-page .dgs-hero-actions { margin-top: 15px; }
+  .dg-stay-page .dgs-hero-lookup { margin-top: 2px; }
+  .dg-stay-page .dgs-gallery-main { flex: 0 0 auto; min-height: 0; aspect-ratio: 3 / 2; }
+  .dg-stay-page .dgs-gallery-bar { padding-inline: 11px; min-height: 48px; }
+  .dg-stay-page .dgs-gallery-controls { margin-left: auto; }
+}
+@media (max-width: 375px) {
+  .dg-stay-page .dgs-gallery-caption { padding-top: 5px; }
+  .dg-stay-page .dgs-gallery-controls { gap: 0; }
+}
 .dg-stay-page .dgs-nav { position: sticky; top: var(--blend-header-height); z-index: 20; min-height: var(--dgs-nav-height); background: #f5f2eaf5; border-block: 1px solid var(--line); }
 .dg-stay-page .dgs-nav > div { display: flex; align-items: center; gap: 38px; }
 .dg-stay-page .dgs-nav a { position: relative; display: flex; align-items: center; min-height: calc(var(--dgs-nav-height) - 2px); white-space: nowrap; color: var(--muted); font-size: 14px; }
@@ -297,16 +320,6 @@ body:has(.dg-stay-page dialog[open]) { overflow: hidden; }
 @media (max-width: 600px) {
   .dangung.dg-stay-page { --dgs-nav-height: 52px; --dgs-width: calc(100% - 40px); font-size: 15px; }
   .dg-stay-page .dgs-breadcrumb { padding-block: 12px; font-size: 11px; }
-  /* 휴대폰 첫 화면: 가로 사진이 너무 많이 잘리지 않는 높이 */
-  .dg-stay-page .dgs-gallery-main { height: clamp(260px, 80vw, 420px); }
-  .dg-stay-page .dgs-gallery-bar { flex-wrap: wrap; gap: 0 12px; padding-top: 2px; }
-  .dg-stay-page .dgs-gallery-caption { flex: 1 1 100%; margin-top: 10px; }
-  .dg-stay-page .dgs-gallery-controls { margin-left: -12px; }
-  .dg-stay-page .dgs-title-row { display: block; padding-block: 26px 30px; }
-  .dg-stay-page .dgs-title-row h1 { font-size: 46px; margin-block: 8px 12px; }
-  .dg-stay-page .dgs-title-note { text-align: left; margin-top: 22px; }
-  .dg-stay-page .dgs-title-note p { font-size: 16px; }
-  .dg-stay-page .dgs-title-links { justify-content: space-between; gap: 14px; margin-top: 16px; }
   .dg-stay-page .dgs-nav > div { gap: 22px; overflow-x: auto; scrollbar-width: none; }
   .dg-stay-page .dgs-nav > div::-webkit-scrollbar { display: none; }
   .dg-stay-page .dgs-nav a { font-size: 13px; }

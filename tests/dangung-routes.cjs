@@ -20,13 +20,28 @@ test('published stay content retains all 22 photos and care details',()=>{
  const {DangungHero,DangungIntro,DangungStory,DangungGuide,DangungClosing}=load('components/dangung/Landing.tsx',{'@/components/dangung/Notice':()=>null,'./PartyRoom.module.css':{default:{}},'@/components/dangung/Availability':{StayOccupancy:()=>null}});
  const html=[DangungHero,DangungIntro,DangungStory,DangungGuide,DangungClosing].map(Component=>renderToStaticMarkup(React.createElement(Component))).join('');
  const src=[...html.matchAll(/ src="([^"]+)"/g)].map(m=>m[1]);
- assert.equal(new Set(src).size,22);
+ const {dangungGalleryPhotos,photoPath}=load('components/dangung/Photos.ts');
+ assert.equal(dangungGalleryPhotos[0].id,18);
+ assert.equal(new Set([...src,...dangungGalleryPhotos.map(photo=>photoPath(photo.id))]).size,22);
+ assert.equal(new Set(dangungGalleryPhotos.map(photo=>photo.id)).size,22);
+ assert.match(html,/href="#booking"[^>]*>독채 예약/);
+ assert.match(html,/href="#party-booking"[^>]*>파티룸 예약/);
  // 사진의 src 는 항상 받은 원본(jpg)이다. 화면 크기별 경량본은 srcset 으로만 쓰고, 파일이 모두 있어야 한다.
  assert.ok(src.every(file=>/^\/hotel\/dangung\/photo-\d{2}\.jpg$/.test(file)));
  const sets=[...html.matchAll(/ src="(\/hotel\/dangung\/photo-(\d{2})\.jpg)" srcSet="([^"]+)"/g)];
  assert.equal(sets.length,src.length,'every photo offers lighter versions');
- for(const [,file,id,set] of sets)assert.match(set,new RegExp(`^/hotel/dangung/photo-${id}-720\\.webp 720w, /hotel/dangung/photo-${id}-1200\\.webp 1200w, ${file.replace('.','\\.')} \\d+w$`));
+ for(const [,file,id,set] of sets){
+  if(id==='18'&&set.includes('photo-18-hero')) {
+   assert.equal(set,'/hotel/dangung/photo-18-720.webp 720w, /hotel/dangung/photo-18-1200.webp 1200w, /hotel/dangung/photo-18-hero-1536.webp 1536w, /hotel/dangung/photo-18-hero-2304.webp 2304w');
+   continue;
+  }
+  assert.match(set,new RegExp(`^/hotel/dangung/photo-${id}-720\\.webp 720w, /hotel/dangung/photo-${id}-1200\\.webp 1200w, ${file.replace('.','\\.')} \\d+w$`));
+ }
  const dir=path.join(__dirname,'../public/hotel/dangung');
+ for (const width of [1536,2304]) {
+  const hero=fs.statSync(path.join(dir,`photo-18-hero-${width}.webp`));
+  assert.ok(hero.size<fs.statSync(path.join(dir,'photo-18.jpg')).size);
+ }
  for(let id=1;id<=22;id++){
   const base=path.join(dir,`photo-${String(id).padStart(2,'0')}`),original=fs.statSync(base+'.jpg').size;
   for(const width of [240,720,1200])assert.ok(fs.statSync(`${base}-${width}.webp`).size<original,`photo ${id} ${width}w is lighter than the original`);
@@ -53,7 +68,7 @@ test('the stay page keeps photographs as they are: no cropping in the body, no d
  // 마우스 오버 표시는 마우스 환경에서만 (터치에서는 누른 뒤에도 남는다)
  for(const line of css.split('\n'))if(/:hover/.test(line))assert.ok(/@media \(hover: hover\)/.test(line),line.slice(0,90));
  const page=fs.readFileSync(path.join(__dirname,'../app/hotel/dangung/page.tsx'),'utf8');
- assert.match(page,/data-dangung-version="2026-11-party-room-rates-1"/);assert.match(page,/<DangungIntro\/>/);assert.match(page,/<DangungClosing\/>/);
+ assert.match(page,/data-dangung-version="2026-11-separate-booking-1"/);assert.match(page,/<DangungIntro\/>/);assert.match(page,/<DangungClosing\/>/);
 });
 test('starting rate excludes lead time, occupied and unavailable nights and respects sales/payment state',()=>{
  const {startingPrice}=load('components/dangung/Availability.tsx');

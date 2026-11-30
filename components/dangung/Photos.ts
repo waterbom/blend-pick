@@ -5,6 +5,10 @@ export const photoPath = (id: number) => `/hotel/dangung/photo-${String(id).padS
 const variant = (id: number, width: 240 | 720 | 1200) => photoPath(id).replace('.jpg', `-${width}.webp`);
 export const photoThumb = (id: number) => variant(id, 240);
 export const photoSrcSet = (id: number) => `${variant(id, 720)} 720w, ${variant(id, 1200)} 1200w, ${photoPath(id)} ${getPhoto(id).width}w`;
+// Keep the actual photo in the lightbox and supply efficient, non-generative display sizes in the hero.
+export const heroPhotoSrcSet = (id: number) => id === 18
+  ? `${variant(id, 720)} 720w, ${variant(id, 1200)} 1200w, /hotel/dangung/photo-18-hero-1536.webp 1536w, /hotel/dangung/photo-18-hero-2304.webp 2304w`
+  : photoSrcSet(id);
 
 // Supplied photographs only: these are the actual Dangung spaces, not stock imagery.
 export const dangungPhotos = [
@@ -31,6 +35,9 @@ export const dangungPhotos = [
   { id: 21, label: '추억을 남기는 길', alt: '한옥을 향해 이어지는 단궁 계단', width: 1224, height: 1486 },
   { id: 22, label: '우리의 하루', alt: '푸른 하늘 아래 단궁 한옥과 잔디 정원', width: 2048, height: 1595 },
 ] as const;
+
+// Begin the main gallery with an architectural view rather than a lawn-dominant crop.
+export const dangungGalleryPhotos = [getPhoto(18), ...dangungPhotos.filter(photo => photo.id !== 18)];
 
 export function getPhoto(id: number) {
   return dangungPhotos.find(photo => photo.id === id) ?? dangungPhotos[0];
