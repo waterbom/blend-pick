@@ -68,7 +68,7 @@ test('the stay page keeps photographs as they are: no cropping in the body, no d
  // 마우스 오버 표시는 마우스 환경에서만 (터치에서는 누른 뒤에도 남는다)
  for(const line of css.split('\n'))if(/:hover/.test(line))assert.ok(/@media \(hover: hover\)/.test(line),line.slice(0,90));
  const page=fs.readFileSync(path.join(__dirname,'../app/hotel/dangung/page.tsx'),'utf8');
- assert.match(page,/data-dangung-version="2026-11-separate-booking-1"/);assert.match(page,/<DangungIntro\/>/);assert.match(page,/<DangungClosing\/>/);
+ assert.match(page,/data-dangung-version="2026-11-booking-calendar-tabs-1"/);assert.match(page,/<DangungIntro\/>/);assert.match(page,/<DangungClosing\/>/);
 });
 test('starting rate excludes lead time, occupied and unavailable nights and respects sales/payment state',()=>{
  const {startingPrice}=load('components/dangung/Availability.tsx');

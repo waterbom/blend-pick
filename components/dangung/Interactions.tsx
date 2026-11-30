@@ -33,8 +33,9 @@ export default function DangungInteractions() {
         const gallery = root.querySelector('#room-gallery');
         gallery?.scrollBy({ left: (target.closest('#rooms-prev') ? -1 : 1) * (gallery.clientWidth * .75), behavior: reduce.matches ? 'instant' : 'smooth' });
       }
-      if (target.closest('[data-open-booking],a[href="#booking"]')) {
+      if (target.closest('[data-open-booking]')) {
         event.preventDefault();
+        root.querySelector<HTMLButtonElement>('#dangung-tab-house')?.click();
         root.querySelector('#booking')?.scrollIntoView({ behavior: reduce.matches ? 'instant' : 'smooth', block: 'start' });
         root.querySelector<HTMLElement>('#booking-heading')?.focus({ preventScroll: true });
       }

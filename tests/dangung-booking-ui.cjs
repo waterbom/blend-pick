@@ -36,9 +36,9 @@ function fixture({ selling = true } = {}) {
   }).default;
   const nodes = node => !node || typeof node !== 'object' ? [] : [node, ...React.Children.toArray(node.props?.children).flatMap(nodes)];
   const text = node => node == null ? '' : typeof node === 'string' || typeof node === 'number' ? String(node) : React.Children.toArray(node.props?.children).map(text).join('');
-  const render = () => {
+  const render = (props={}) => {
     cursor = 0;
-    const tree = View({ clientKey: 'test-only' });
+    const tree = View({ clientKey: 'test-only', ...props });
     for (const node of nodes(tree).filter(node => node.type === 'dialog')) {
       node.props.ref.current ??= { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
     }
@@ -127,4 +127,64 @@ test('payment-not-ready state disables reservation fields and date choices', () 
   assert.equal(fields.props.disabled, true);
   assert.equal(f.getCalendar(tree).props.available('2026-10-18'), false);
   assert.match(f.text(tree), /예약 오픈 준비 중/);
+});
+
+test('room tabs distinguish calendars and switch by keyboard and deep link',()=>{
+ const { renderToStaticMarkup }=require('react-dom/server');
+ const hooks={...React};let state='house',setup,onHash;
+ hooks.useState=()=>[state,value=>{state=value;}];
+ hooks.useRef=v=>({current:v});
+ hooks.useEffect=f=>{setup=f;};
+ const Booking=()=>React.createElement('p',null,'독채 테스트');
+ const Party=()=>React.createElement('p',null,'파티룸 테스트');
+ const View=load('components/dangung/BookingTabs.tsx',{react:hooks,'./Booking':Booking,'./PartyBooking':Party}).default;
+ const prev={location:global.location,window:global.window,history:global.history,document:global.document};
+ const nodes=node=>!node||typeof node!=='object'?[]:[node,...React.Children.toArray(node.props?.children).flatMap(nodes)];
+ try{
+  global.location={hash:''};
+  global.window={addEventListener(type,fn){if(type==='hashchange')onHash=fn;},removeEventListener(){}};
+  global.document={addEventListener(){},removeEventListener(){}};
+  global.history={replaceState(_a,_b,url){global.location.hash=url;}};
+  const v=()=>View({clientKey:'test',contact:'https://example.com'});
+  assert.match(renderToStaticMarkup(v()),/id="booking".*id="party-booking"/);
+  let tree=nodes(v());
+  const house=tree.find(n=>n.props?.id==='dangung-tab-house');
+  assert.equal(house.props['aria-selected'],true);
+  assert.equal(tree.find(n=>n.props?.id==='dangung-panel-party').props.hidden,true);
+  house.props.onKeyDown({key:'ArrowRight',preventDefault(){}});
+  assert.equal(state,'party');
+  tree=nodes(v());
+  assert.equal(tree.find(n=>n.props?.id==='dangung-panel-house').props.hidden,true);
+  setup();global.location.hash='#booking';onHash();
+  assert.equal(state,'house');
+  global.location.hash='#party-booking';onHash();
+  assert.equal(state,'party');
+ }finally{Object.assign(global,prev);}
+});
+
+test('party calendar labels open and held dates without enabling unopened payments',()=>{
+ const {renderToStaticMarkup}=require('react-dom/server');
+ const View=load('components/dangung/PartyCalendar.tsx').default;
+ const props={today:'2026-12-01',last:'2027-01-01',dates:[{day:'2026-12-02',available:true,price:180000},{day:'2026-12-03',available:false,price:null}],selected:'2026-12-02',busy:false,choose(){}};
+ const html=renderToStaticMarkup(React.createElement(View,{...props,enabled:true}));
+ assert.match(html,/aria-pressed="true" aria-label="2026-12-02 예약 가능 180,000원부터"/);
+ assert.match(html,/<button[^>]*disabled=""[^>]*aria-label="2026-12-03 마감"/);
+ const waiting=renderToStaticMarkup(React.createElement(View,{...props,selected:'',enabled:false}));
+ assert.match(waiting,/<button[^>]*disabled=""[^>]*aria-label="2026-12-02 미오픈"/);
+});
+
+test('guest cards show the real fee unit and infant occupancy exception',()=>{
+ const {renderToStaticMarkup}=require('react-dom/server');
+ const View=load('components/dangung/GuestNotice.tsx').default;
+ const markup=renderToStaticMarkup(React.createElement(View,{baseGuests:8,extraGuestFee:20000,extraGuestUnit:'perStay'}));
+ assert.match(markup,/<strong>36개월 미만 유아<\/strong>는 기준·최대 인원에서 제외됩니다/);
+ assert.match(markup,/8인 초과 <strong>1인 20,000원<\/strong> \/ 예약 · 침구 포함/);
+ assert.match(renderToStaticMarkup(React.createElement(View,{baseGuests:6,extraGuestFee:25000,extraGuestUnit:'perNight'})),/25,000원<\/strong> \/ 1박/);
+});
+
+test('inline house view exposes the existing lodging calendar without a separate dialog',()=>{
+ const f=fixture();
+ const tree=f.render({inlineCalendar:true});
+ assert.ok(f.getCalendar(tree));
+ assert.equal(f.nodes(tree).some(node=>node.props?.id==='dangung-date-picker'),false);
 });

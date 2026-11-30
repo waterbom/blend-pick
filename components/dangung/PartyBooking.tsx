@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { OFFERS, BASE_GUESTS, EXTRA_GUEST_FEE, CLEANING_FEE } from '@/lib/dangung-party-offers.cjs';
 import { loadTossPayments } from '@tosspayments/tosspayments-sdk';
+import PartyCalendar, { type PartyDate } from './PartyCalendar';
 import styles from './PartyRoom.module.css';
 
 type Slot = { id: keyof typeof OFFERS; available: boolean; price: number };
-type Data = { enabled: boolean; first?: string; last?: string; maxGuests?: number; day?: string; version?: number; slots?: Slot[]; clientKey?: string; refundTerms?: string };
+type Data = { enabled: boolean; first?: string; last?: string; maxGuests?: number; day?: string; version?: number; slots?: Slot[]; clientKey?: string; refundTerms?: string; today?: string; dates?: PartyDate[] };
 type Receipt = { id: string; status: string; quote: { title: string; day: string; total: number } };
 const endpoint='/api/dangung/party';
 const resultPath='/hotel/dangung/party-result';
@@ -21,7 +22,7 @@ async function read<T>(url:string,init?:RequestInit):Promise<T>{
 }
 const post=(value:unknown):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
 
-export default function PartyBooking({contact}:{contact:string}){
+export default function PartyBooking({contact,active}:{contact:string;active:boolean}){
  const [config,setConfig]=useState<Data|null>(null),[date,setDate]=useState(''),[data,setData]=useState<Data|null>(null),[offer,setOffer]=useState<Slot['id']|''>(''),[guests,setGuests]=useState(8);
  const [name,setName]=useState(''),[number,setNumber]=useState(''),[code,setCode]=useState(''),[memo,setMemo]=useState(''),[agreed,setAgreed]=useState(false);
  const [verified,setVerified]=useState(false),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[receipt,setReceipt]=useState<Receipt|null>(null);
@@ -29,12 +30,13 @@ export default function PartyBooking({contact}:{contact:string}){
  const requestId=useRef(''), requestBusy=useRef(false), phoneSeq=useRef(0);
 
  useEffect(()=>{
+  if(!active)return;
   const c=new AbortController();
   read<Data>(endpoint,{signal:c.signal}).then(setConfig).catch(e=>{if(e.name!=='AbortError')setError(e.message);});
   let prior='';try{prior=localStorage.getItem(memoryKey)??'';}catch{}
   if(prior)read<Receipt>(endpoint+'?id='+encodeURIComponent(prior),{signal:c.signal}).then(setReceipt).catch(()=>{});
   return ()=>c.abort();
- },[]);
+ },[active]);
  useEffect(()=>{
   if(!date)return;
   const c=new AbortController();
@@ -42,8 +44,10 @@ export default function PartyBooking({contact}:{contact:string}){
   return ()=>c.abort();
  },[date]);
  const slot=data?.day===date?data?.slots?.find(s=>s.id===offer&&s.available):undefined;
+ const today=config?.today??new Date(Date.now()+9*3600000).toISOString().slice(0,10);
  const extra=Math.max(0,guests-BASE_GUESTS)*EXTRA_GUEST_FEE;
  const total=slot?slot.price+extra+CLEANING_FEE:null;
+ function chooseDate(day:string){if(day===date)return;setDate(day);setOffer('');setData(null);setLoading(true);setError('');change();}
  function change(){requestId.current='';setAgreed(false);setUncertain(false);}
  function record(info:Receipt){try{localStorage.setItem(memoryKey,info.id);}catch{}setReceipt(info);setUncertain(false);}
  async function recover(){if(!requestId.current)return false;try{record(await read<Receipt>(endpoint+'?requestId='+encodeURIComponent(requestId.current)));return true;}catch{return false;}}
@@ -71,14 +75,17 @@ export default function PartyBooking({contact}:{contact:string}){
       failUrl:`${location.origin}${resultPath}?failed=1&reservationId=${encodeURIComponent(info.id)}`,
     });
    }
-  }catch(e){if(await recover()){setError('결제창이 닫혔거나 열리지 않았어요. 결제 상태를 먼저 확인해 주세요.');}else{setUncertain(true);setError((e as Error).message);try{setData(await read<Data>(endpoint+'?day='+encodeURIComponent(date)));}catch{}}}
+  }catch(e){if(await recover()){setError('결제창이 닫혔거나 열리지 않았어요. 결제 상태를 먼저 확인해 주세요.');}else{setUncertain(true);setError((e as Error).message);try{const [next,d]=await Promise.all([read<Data>(endpoint),read<Data>(endpoint+'?day='+encodeURIComponent(date))]);setConfig(next);setData(d);}catch{}}}
   finally{requestBusy.current=false;setBusy(false);}
  }
- return <section id="party-booking" className={styles.formSection} aria-labelledby="party-booking-heading">
+ return <section className={`${styles.formSection} dgs-party-booking`} aria-labelledby="party-booking-heading">
   <span className="dgs-kicker">DANGUNG PARTY ROOM</span><h3 id="party-booking-heading">파티룸 예약</h3>
+  <p className="dgs-party-rate-note"><strong>기준 {BASE_GUESTS}인</strong> · 초과 1인 {won(EXTRA_GUEST_FEE)} · 청소비 {won(CLEANING_FEE)} 별도</p>
   {error&&<p role="alert" className="booking-error">{error}</p>}
   {uncertain&&!receipt&&<button type="button" className="text-button" disabled={busy} onClick={async()=>{setError('');if(!await recover())setError('접수 내역이 확인되지 않았습니다. 시간대를 확인하고 다시 시도해 주세요.');}}>이전 접수 결과 확인 ↻</button>}
   {!config&&!error&&<p role="status">예약 상태를 확인하고 있어요.</p>}
+  {config&&!receipt&&<PartyCalendar today={today} last={config.last} dates={config.dates??[]} selected={date} choose={chooseDate} enabled={config.enabled} busy={busy}/>}
+  {config?.enabled&&!receipt&&<p className="dgs-party-selection" role="status">{date?`선택한 이용일 · ${date.replaceAll('-','.')}`:'이용 날짜를 선택해 주세요.'}</p>}
   {receipt&&<div className={styles.receipt} aria-live="polite">
    <strong>{names[receipt.status]??receipt.status}</strong>
    <p>{receipt.quote.day} · {receipt.quote.title} · {won(receipt.quote.total)}</p>
@@ -86,15 +93,16 @@ export default function PartyBooking({contact}:{contact:string}){
    <a href={`${resultPath}?orderId=${encodeURIComponent(receipt.id)}`}>예약·결제 상태 확인 ↗</a>
    {['confirmed','expired','cancelled'].includes(receipt.status)&&<button type="button" className="text-button" onClick={()=>{try{localStorage.removeItem(memoryKey);}catch{}setReceipt(null);setData(null);setDate('');setOffer('');setError('');change();}}>새 예약 시작</button>}
   </div>}
-  {config?.enabled&&!receipt&&<form onSubmit={submit} className={styles.form}>
-   <p>독채와 별도로 예약합니다. 토스 카드·간편결제 승인 후 예약이 확정됩니다. 결제창을 연 뒤 15분 안에 결제해 주세요.</p>
+  {config?.enabled&&date&&!receipt&&<form onSubmit={submit} className={styles.form}>
+   <p>토스 승인 후 예약이 확정됩니다. 날짜를 확보한 뒤 15분 안에 결제해 주세요.</p>
    <fieldset disabled={busy}>
-    <label>이용 날짜<input required type="date" min={config.first} max={config.last} value={date} onChange={e=>{setDate(e.target.value);setOffer('');setData(null);setLoading(!!e.target.value);setError('');change();}}/></label>
+
     {loading&&<p role="status">이용 가능한 시간대를 불러오는 중이에요.</p>}
-    {data?.day===date&&data?.slots&&<label>이용상품<select value={offer} required onChange={e=>{setOffer(e.target.value as Slot['id']);change();}}>
+    {data?.day===date&&data.slots?.every(s=>!s.available)&&<p role="status">이용할 수 없는 날짜입니다. 다른 날짜를 선택해 주세요.</p>}
+    {data?.day===date&&data?.slots?.some(s=>s.available)&&<label>이용상품<select value={offer} required onChange={e=>{setOffer(e.target.value as Slot['id']);change();}}>
      <option value="">시간대 선택</option>{data.slots.map(s=><option key={s.id} value={s.id} disabled={!s.available}>{OFFERS[s.id].title} · {OFFERS[s.id].start} ~ {OFFERS[s.id].end} · {s.available?won(s.price):'예약 불가'}</option>)}
     </select></label>}
-    <label>이용 인원<input type="number" min={1} max={config.maxGuests} value={guests||''} required onChange={e=>{setGuests(Number(e.target.value));change();}}/></label>
+    {slot&&<label>이용 인원<input type="number" min={1} max={config.maxGuests} value={guests||''} required onChange={e=>{setGuests(Number(e.target.value));change();}}/></label>}
     {total!==null&&slot&&<dl className={styles.formPrices}><div><dt>이용료</dt><dd>{won(slot.price)}</dd></div><div><dt>청소비</dt><dd>{won(CLEANING_FEE)}</dd></div><div><dt>추가 인원</dt><dd>{won(extra)}</dd></div><div><dt>지금 결제할 금액</dt><dd>{won(total)}</dd></div></dl>}
     {slot&&<><label>예약자 이름<input value={name} onChange={e=>{setName(e.target.value);change();}} autoComplete="name" minLength={2} maxLength={40} required/></label>
      <label>휴대폰 번호<input type="tel" autoComplete="tel" inputMode="tel" value={number} maxLength={11} onChange={e=>{phoneSeq.current++;setNumber(e.target.value.replace(/\D/g,''));setVerified(false);setCode('');change();}} required/></label>
@@ -107,7 +115,7 @@ export default function PartyBooking({contact}:{contact:string}){
     </>}
    </fieldset>
   </form>}
-  {(!config?.enabled&&!receipt)&&<p>파티룸 온라인 결제는 준비 중입니다. 이용 가능 날짜와 예약은 카카오로 문의해 주세요.</p>}
+  {(config?.enabled===false&&!receipt)&&<p>파티룸 온라인 결제는 준비 중입니다. 이용 가능 날짜와 예약은 카카오로 문의해 주세요.</p>}
   <a className="dgs-text-link" href={contact} target="_blank" rel="noopener noreferrer">파티룸 카카오 문의 ↗</a>
  </section>;
 }

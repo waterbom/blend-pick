@@ -3,7 +3,7 @@ import Header from '@/components/Header';
 import { currentSite } from '@/lib/site-server';
 import { DangungHero, DangungNavigation, DangungIntro, DangungStory, DangungGuide, DangungClosing } from '@/components/dangung/Landing';
 import { DangungAvailabilityProvider } from '@/components/dangung/Availability';
-import DangungBooking from '@/components/dangung/Booking';
+import BookingTabs from '@/components/dangung/BookingTabs';
 import DangungInteractions from '@/components/dangung/Interactions';
 import '@/components/dangung/dangung.css';
 import '@/components/dangung/stay.css';
@@ -15,14 +15,14 @@ export const metadata={
 };
 export default async function DangungPage(){
  if((await currentSite()).key!=='blendpick')notFound();
- return <><Header/><div className="dangung dg-stay-page" data-dangung-version="2026-11-separate-booking-1"><DangungAvailabilityProvider>
+ return <><Header/><div className="dangung dg-stay-page" data-dangung-version="2026-11-booking-calendar-tabs-1"><DangungAvailabilityProvider>
   <DangungHero/>
   <DangungNavigation/>
   <main>
    <DangungIntro/>
    <div className="dgs-layout">
     <div className="dgs-main-story"><DangungStory/></div>
-    <aside className="dgs-reservation-rail" aria-label="단궁 객실 예약"><DangungBooking clientKey={process.env.TOSS_CLIENT_KEY||''}/></aside>
+    <aside className="dgs-reservation-rail" aria-label="단궁 독채·파티룸 예약"><BookingTabs clientKey={process.env.TOSS_CLIENT_KEY||''} contact="https://pf.kakao.com/_VyING/chat"/></aside>
     <div className="dgs-main-guide"><DangungGuide/></div>
    </div>
   </main>

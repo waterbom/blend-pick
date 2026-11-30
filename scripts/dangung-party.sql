@@ -18,4 +18,11 @@ CREATE TABLE IF NOT EXISTS dangung_party_reservations (
 );
 CREATE INDEX IF NOT EXISTS dangung_party_active_start ON dangung_party_reservations (start_minute)
  WHERE status IN ('requested','confirming','confirmed','cancelling','blocked');
+-- One customer team per KST start date, regardless of which time offer was chosen.
+-- Operational time blocks keep their own range semantics.
+UPDATE dangung_party_reservations SET status='expired',updated_at=now()
+ WHERE status='requested' AND request_until<=now();
+CREATE UNIQUE INDEX IF NOT EXISTS dangung_party_one_team_per_day
+ ON dangung_party_reservations (day)
+ WHERE status IN ('requested','confirming','confirmed','cancelling') OR (status='blocked' AND offer_id='team-block');
 COMMIT;

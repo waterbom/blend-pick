@@ -1,6 +1,5 @@
 import styles from './PartyRoom.module.css';
 import { OFFERS } from '@/lib/dangung-party-offers.cjs';
-import PartyBooking from '@/components/dangung/PartyBooking';
 
 const won = (price: number) => `${price.toLocaleString('ko-KR')}원`;
 
@@ -40,9 +39,9 @@ export default function PartyRoom({ contact, dayOffers, daytimeCleaning }: Party
       </ul>
     </div>}
     <div className={styles.booking}>
-      <p>파티룸은 독채 숙박 예약과 별도입니다. 이용 가능 시간, 주말 요금 적용일, 최종 요금은 문의해 주세요.</p>
+      <p>파티룸은 독채와 별도 공간이며, 하루 한 팀만 이용합니다.</p>
       <a className="dgs-room-select" href="#party-booking">파티룸 예약 <span aria-hidden="true">→</span></a>
     </div>
-    <PartyBooking contact={contact}/>
+    <a className="dgs-text-link" href={contact} target="_blank" rel="noopener noreferrer">파티룸 카카오 문의 ↗</a>
   </section>;
 }

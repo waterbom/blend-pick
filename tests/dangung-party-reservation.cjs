@@ -49,15 +49,20 @@ test('separate party slots, overnight boundaries, serialized writes, idempotency
   const closed=req('2026-11-30','afternoon',230000);await assert.rejects(party.request(closed,'closed'),e=>e.status===400);
   await assert.rejects(party.request(req('2026-12-01','afternoon',1),'tamper'),e=>e.status===409);
   const daytime=req('2026-12-01','daytime',300000);
-  const afternoon={...req('2026-12-01','afternoon',230000),buyerPhone:'01000000002'};
-  const raced=await Promise.allSettled([party.request(daytime,'one'),party.request(afternoon,'two')]);
+  const eveningCandidate={...req('2026-12-01','evening',280000),buyerPhone:'01000000002'};
+  const raced=await Promise.allSettled([party.request(daytime,'one'),party.request(eveningCandidate,'two')]);
   assert.equal(raced.filter(r=>r.status==='fulfilled').length,1);
   assert.equal(raced[1].reason.status,409);
   const received=raced[0].value;
   assert.equal((await party.request(daytime,'one')).id,received.id);
   await assert.rejects(party.status(received.id,'two'),e=>e.status===404);
   assert.equal((await party.status(daytime.requestId,'one',true)).id,received.id);
-  assert.equal((await party.availability('2026-12-01')).slots.find(x=>x.id==='evening').available,true);
+  assert.equal((await party.availability('2026-12-01')).slots.find(x=>x.id==='evening').available,false);
+  const direct=randomUUID();
+  await assert.rejects(query(`INSERT INTO dangung_party_reservations(id,request_id,owner_hash,status,day,offer_id,start_minute,end_minute,guests,buyer_name,buyer_phone,memo,quote,request_until)
+   SELECT $1,$1,'fixture','requested',day,'evening',start_minute+510,start_minute+750,8,buyer_name,buyer_phone,'','{}',request_until FROM dangung_party_reservations WHERE id=$2`,[direct,received.id]),
+   e=>e.code==='23505' && (e.constraint==='dangung_party_one_team_per_day' || e.message.includes('dangung_party_one_team_per_day')));
+
   assert.equal((await party.availability('2026-12-01')).slots.find(x=>x.id==='overnight').available,false);
   const h={checkIn:'2026-12-01',checkOut:'2026-12-02',guests:6,bbq:false,buyerName:'다른 테스트',buyerPhone:'01000000003',memo:'',requestId:randomUUID(),agreed:true};
   const q=await house.getQuote(h);
@@ -76,7 +81,9 @@ test('separate party slots, overnight boundaries, serialized writes, idempotency
   assert.equal((await party.status(received.id,'one')).quote.refundTerms,config.refundTerms);
   await assert.rejects(party.confirm(pay(received,'different-payment-key'),'one'),e=>e.status===409);
   await assert.rejects(party.releaseBlock(received.id),e=>e.status===409);
-  const eve=await party.request({...req('2026-12-01','evening',280000),buyerPhone:'01000000004'},'evening');
+  await assert.rejects(party.request({...req('2026-12-01','evening',280000),buyerPhone:'01000000004'},'different-evening'), e=>e.status===409);
+  assert.deepEqual((await party.availability()).dates[0],{day:'2026-12-01',available:false,price:null});
+  const eve=await party.request({...req('2026-12-02','evening',280000),buyerPhone:'01000000004'},'evening');
   assert.equal((await party.status(eve.id,'evening')).status,'requested');
   const overnight=await party.request({...req('2026-12-04','overnight',460000,9),buyerPhone:'01000000005'},'night');
   assert.equal(overnight.quote.base,390000);assert.equal(overnight.quote.extra,20000);
@@ -95,7 +102,15 @@ test('separate party slots, overnight boundaries, serialized writes, idempotency
   assert.equal((await party.availability('2026-12-05')).slots.find(r=>r.id==='afternoon').available,false);
   await party.releaseBlock(morning.id);
   assert.equal((await party.availability('2026-12-05')).slots.find(r=>r.id==='afternoon').available,true);
-  await assert.rejects(party.block({day:'2026-12-01',start:1140,end:1200,memo:'기존 데이타임 연장'}),e=>e.status===409);
+  const extension=await party.block({day:'2026-12-01',start:1140,end:1200,memo:'기존 데이타임 연장'});
+  await party.releaseBlock(extension.id);
+  await assert.rejects(party.block({day:'2026-12-01',start:1170,end:1410,memo:'다른 전화 이용팀',legacyTeam:true}),e=>e.status===409);
+  const legacy=await party.block({day:'2026-12-08',start:660,end:1140,memo:'기존 전화 이용팀',legacyTeam:true});
+  assert.equal((await party.availability()).dates.find(x=>x.day==='2026-12-08').available,false);
+  assert.equal((await party.availability('2026-12-08')).slots.every(x=>!x.available),true);
+  await assert.rejects(party.request({...req('2026-12-08','evening',280000),buyerPhone:'01000000010'},'online'),e=>e.status===409);
+  await party.releaseBlock(legacy.id);
+  assert.equal((await party.availability()).dates.find(x=>x.day==='2026-12-08').available,true);
   const before=await party.block({day:'2026-12-06',start:1140,end:1200,memo:'기존 데이타임 연장'});
   await assert.rejects(party.request({...req('2026-12-06','evening',280000),buyerPhone:'01000000008'},'other'),e=>e.status===409);
   await party.releaseBlock(before.id);
@@ -110,8 +125,9 @@ test('separate party slots, overnight boundaries, serialized writes, idempotency
   assert.equal((await party.availability('2026-12-07')).slots.find(x=>x.id==='evening').available,true);
   assert.equal((await party.status(eve.id,'evening')).status,'expired');
   await assert.rejects(party.confirm(pay(eve,'test-payment-eve'),'evening'),e=>e.status===409);
-  const replacement=await party.request({...req('2026-12-01','evening',280000),buyerPhone:'01000000006'},'replacement');
+  const replacement=await party.request({...req('2026-12-02','evening',280000),buyerPhone:'01000000006'},'replacement');
   assert.notEqual(replacement.id,eve.id);
+  assert.equal((await party.availability()).dates.find(x=>x.day==='2026-12-02').available,false);
   assert.equal((await house.calendar()).version,houseVersion);
   assert.equal((await party.status(received.id,'one')).status,'confirmed');
   await assert.rejects(party.cancel(received.id,1.5,'소수점 차단'),e=>e.status===400);
@@ -121,6 +137,7 @@ test('separate party slots, overnight boundaries, serialized writes, idempotency
   assert.equal(refund.refundAmount,40000);
   assert.equal((await party.cancel(received.id,40000,'테스트 부분 환불')).status,'cancelled');
   assert.equal(cancelCalls,1);
+  assert.equal((await party.availability()).dates.find(x=>x.day==='2026-12-01').available,true);
  }finally{await db.close();}
 });
 

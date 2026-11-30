@@ -3,7 +3,7 @@ import { useEffect,useRef,useState } from 'react';
 import { OFFERS } from '@/lib/dangung-party-offers.cjs';
 
 type Config={enabled:boolean;maxGuests:number;minLeadDays:number;weekendDays:number[];refundTerms:string};
-type Item={id:string;status:string;day:string;offer_id:keyof typeof OFFERS|'block';start_minute:number;end_minute:number;guests:number;buyer_name:string;buyer_phone:string;memo:string;quote?:{total?:number;refundTerms?:string};refund_amount:number|null;cancel_reason:string|null};
+type Item={id:string;status:string;day:string;offer_id:keyof typeof OFFERS|'block'|'team-block';start_minute:number;end_minute:number;guests:number;buyer_name:string;buyer_phone:string;memo:string;quote?:{total?:number;refundTerms?:string};refund_amount:number|null;cancel_reason:string|null};
 type State={version:number;config:Config|null;paymentReady:boolean;reservations:Item[]};
 const initial:Config={enabled:false,maxGuests:0,minLeadDays:1,weekendDays:[],refundTerms:''};
 const states:Record<string,string>={requested:'결제 대기',confirming:'토스 승인 확인 중',cancelling:'토스 환불 확인 중',confirmed:'확정',declined:'반려',cancelled:'취소',blocked:'기존 예약·운영 차단',expired:'요청 만료'};
@@ -50,13 +50,14 @@ export default function PartyAdmin(){
      <button type="submit" className="rounded-md bg-emerald-950 px-4 py-2 text-white">결제 설정 저장</button>
     </fieldset>
    </form>
-   <form className="space-y-3 border-b pb-4" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void mutate({action:'block',day:d.get('day'),start:minutes(String(d.get('from'))),end:minutes(String(d.get('to')))+(d.get('nextDay')?1440:0),memo:d.get('memo')});}}>
-    <h3 className="font-semibold">기존 예약·운영 차단 등록</h3>
+   <form className="space-y-3 border-b pb-4" onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);void mutate({action:'block',day:d.get('day'),start:minutes(String(d.get('from'))),end:minutes(String(d.get('to')))+(d.get('nextDay')?1440:0),memo:d.get('memo'),legacyTeam:d.get('legacyTeam')==='on'});}}>
+    <h3 className="font-semibold">기존 예약·운영 차단 등록</h3><p className="text-sm text-gray-600">전화·카카오 예약은 이용팀으로 등록해 같은 날 전체를 닫으세요. 점검이나 연장은 팀 등록 없이 실제 시간만 차단하세요.</p>
     <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-3">
      <label>시작 날짜<input className={formClass} type="date" name="day" required/></label>
      <label>시작 시각<input className={formClass} type="time" name="from" required/></label>
      <label>종료 시각<input className={formClass} type="time" name="to" required/></label>
      <label><input type="checkbox" name="nextDay"/> 다음 날 종료</label>
+     <label className="sm:col-span-2"><input type="checkbox" name="legacyTeam"/> 기존 전화·카카오 이용팀 (같은 날 전체 마감)</label>
      <label className="sm:col-span-2">사유<input className={formClass} name="memo" maxLength={300} placeholder="예: 카카오로 이미 받은 예약" required/></label>
      <button className="rounded-md bg-emerald-950 px-4 py-2 text-white" type="submit">시간 차단 저장</button>
     </fieldset>
@@ -66,7 +67,7 @@ export default function PartyAdmin(){
      <thead><tr>{['이용 일정','상품·예약금액','예약자','상태','처리'].map(h=><th className="p-2" key={h}>{h}</th>)}</tr></thead>
      <tbody>{data.reservations.map(r=><tr className="border-t" key={r.id}>
       <td className="p-2">{r.day}<br/>{hours(r.start_minute,r.end_minute)}</td>
-      <td className="p-2">{r.offer_id==='block'?'운영 차단':OFFERS[r.offer_id]?.title}<br/>{r.quote?.total!==undefined&&`${r.quote.total.toLocaleString('ko-KR')}원 · ${r.guests}인`}{r.memo&&<p className="max-w-[240px] whitespace-pre-wrap break-words">{r.memo}</p>}</td>
+      <td className="p-2">{r.offer_id==='team-block'?'전화·카카오 이용팀':r.offer_id==='block'?'운영 차단':OFFERS[r.offer_id]?.title}<br/>{r.quote?.total!==undefined&&`${r.quote.total.toLocaleString('ko-KR')}원 · ${r.guests}인`}{r.memo&&<p className="max-w-[240px] whitespace-pre-wrap break-words">{r.memo}</p>}</td>
       <td className="p-2">{r.buyer_name}<br/>{r.buyer_phone}<br/><small>{r.id}</small></td>
       <td className="p-2">{states[r.status]??r.status}{r.status==='cancelled'&&r.refund_amount!==null&&<p>환불 {r.refund_amount.toLocaleString('ko-KR')}원</p>}</td>
       <td className="p-2">
