@@ -93,11 +93,12 @@
 
 /* 소개 — 화면 폭을 넓게 쓴다: 글과 풍경, 네 계절, 재료 */
 .dg-stay-page .dgs-intro { padding-block: clamp(56px, 8vw, 116px) clamp(8px, 2vw, 28px); }
-.dg-stay-page .dgs-about { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 6vw, 96px); align-items: start; }
-.dg-stay-page .dgs-story-title { font: 400 clamp(25px, 2.7vw, 38px)/1.7 var(--serif); letter-spacing: -.045em; margin: 16px 0 0; word-break: keep-all; }
-.dg-stay-page .dgs-prose { padding-top: clamp(22px, 2.6vw, 36px); }
-.dg-stay-page .dgs-prose p { font-size: 16px; line-height: 2.05; color: var(--soft); margin: 0 0 20px; word-break: keep-all; overflow-wrap: break-word; }
-.dg-stay-page .dgs-prose p:last-child { margin-bottom: 0; }
+.dg-stay-page .dgs-story-title { font: 400 clamp(25px, 2.7vw, 38px)/1.45 var(--serif); letter-spacing: -.045em; margin: 0 0 clamp(22px, 3vw, 38px); word-break: keep-all; }
+.dg-stay-page .dgs-family-stories { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 3.5vw, 48px); }
+.dg-stay-page .dgs-family-stories article { min-width: 0; word-break: keep-all; overflow-wrap: break-word; }
+.dg-stay-page .dgs-family-stories h3 { margin: 18px 0 8px; font: 400 clamp(20px, 2vw, 28px)/1.5 var(--serif); letter-spacing: -.04em; }
+.dg-stay-page .dgs-family-stories p { margin: 0; color: var(--soft); line-height: 1.8; }
+.dg-stay-page .dgs-family-stories small { display: block; margin-top: 10px; color: var(--muted); font-size: 13px; }
 .dg-stay-page .dgs-seasons, .dg-stay-page .dgs-materials { margin-top: clamp(64px, 9vw, 132px); }
 .dg-stay-page .dgs-band-heading { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: clamp(32px, 6vw, 96px); align-items: end; margin-bottom: clamp(22px, 2.6vw, 36px); padding-bottom: clamp(18px, 2vw, 26px); border-bottom: 1px solid var(--line-strong); }
 .dg-stay-page .dgs-band-heading .dgs-kicker { grid-column: 1 / -1; margin-bottom: 8px; }
@@ -302,7 +303,7 @@ body:has(.dg-stay-page dialog[open]) { overflow: hidden; }
 }
 @media (max-width: 980px) {
   .dangung.dg-stay-page { --dgs-width: min(740px, calc(100% - 48px)); padding-bottom: calc(85px + env(safe-area-inset-bottom)); }
-  .dg-stay-page .dgs-about, .dg-stay-page .dgs-band-heading, .dg-stay-page .dgs-closing { grid-template-columns: minmax(0, 1fr); }
+  .dg-stay-page .dgs-band-heading, .dg-stay-page .dgs-closing { grid-template-columns: minmax(0, 1fr); }
   .dg-stay-page .dgs-band-heading { row-gap: 8px; align-items: start; }
   .dg-stay-page .dgs-layout { display: flex; flex-direction: column; padding-top: 44px; }
   .dg-stay-page .dgs-main-story { order: 1; }
@@ -330,8 +331,7 @@ body:has(.dg-stay-page dialog[open]) { overflow: hidden; }
   .dg-stay-page .dgs-nav > div::-webkit-scrollbar { display: none; }
   .dg-stay-page .dgs-nav a { font-size: 13px; }
   .dg-stay-page .dgs-intro { padding-top: 44px; }
-  .dg-stay-page .dgs-story-title { font-size: 24px; line-height: 1.75; }
-  .dg-stay-page .dgs-prose p { font-size: 15px; line-height: 2; }
+  .dg-stay-page .dgs-family-stories { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .dg-stay-page .dgs-seasons, .dg-stay-page .dgs-materials { margin-top: 56px; }
   .dg-stay-page .dgs-season-grid, .dg-stay-page .dgs-material-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 12px; }
   .dg-stay-page .dgs-season figcaption b, .dg-stay-page .dgs-material figcaption b { font-size: 17px; }

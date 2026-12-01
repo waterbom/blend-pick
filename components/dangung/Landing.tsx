@@ -16,6 +16,7 @@ const map = 'https://map.naver.com/p/search/%EB%8B%A8%EA%B6%81%EA%B3%B0%ED%83%95
 
 // 본문 너비에 놓이는 사진 / 화면 폭 절반 / 네 칸으로 나뉜 사진이 차지하는 폭
 const WIDE = '(max-width: 980px) 92vw, 760px';
+const FAMILY_PHOTO = '(max-width: 600px) calc(100vw - 40px), (max-width: 980px) 46vw, (max-width: 1320px) 45vw, 600px';
 const HALF = '(max-width: 980px) 92vw, 560px';
 const QUARTER = '(max-width: 600px) 46vw, (max-width: 980px) 23vw, 300px';
 
@@ -49,8 +50,8 @@ export function DangungHero() {
       <div className="dgs-hero-copy">
         <p className="dgs-kicker">경기 양주 · 한옥 스테이</p>
         <h1 id="dangung-title">단궁</h1>
-        <p className="dgs-hero-lead">정원 너머로,<br/> 한옥에 머무는 하루.</p>
-        <p className="dgs-hero-description">하룻밤을 보낼 독채와 소중한 사람들과의 모임을 위한 파티룸. 원하는 공간을 골라보세요.</p>
+        <p className="dgs-hero-lead">부모님의 옛이야기가<br/> 시작되는 한옥</p>
+        <p className="dgs-hero-description">부모님께 한옥에서의 하루를 선물하세요. 하룻밤 머물 독채와 가족 모임을 위한 파티룸이 있습니다.</p>
         <div className="dgs-hero-actions" role="group" aria-label="이용 공간 선택">
           <a href="#booking" className="dgs-hero-cta dgs-hero-cta-primary">독채 예약 <SectionArrow/></a>
           <a href="#party-booking" className="dgs-hero-cta dgs-hero-cta-secondary">파티룸 예약 <SectionArrow/></a>
@@ -76,13 +77,19 @@ export function DangungNavigation() {
 // 화면 폭을 넓게 쓰는 소개 — 풍경, 네 계절, 재료. 예약 영역은 이 아래 본문 옆에 붙는다.
 export function DangungIntro() {
   return <section className="dgs-intro" id="stay-story" aria-labelledby="dgs-story-title">
-    <div className="dgs-about">
-      <div className="dgs-about-copy">
-        <span className="dgs-kicker">ABOUT THE STAY</span>
-        <h2 id="dgs-story-title" className="dgs-story-title">한옥의 시간이 흐르는 곳,<br/>우리만의 하루가 시작됩니다.</h2>
-        <div className="dgs-prose"><p>정원을 따라 시선이 머무는 곳에 단궁이 있습니다. 길게 이어진 처마와 너른 잔디, 계절마다 달라지는 나무의 빛깔. 바쁘게 채우던 하루에서 한 걸음 떨어져, 함께 온 사람들과 천천히 시간을 보내보세요.</p><p>가족이 둘러앉아 식사하고, 친구와 처마 아래에서 이야기를 나누는 저녁. 단궁은 최대 16인까지 함께 머물 수 있는 한옥 독채입니다. 익숙한 사람들과 새로운 풍경 속에서 보내는 하루를 준비했습니다.</p></div>
-      </div>
-      <Photo id={6} className="dgs-about-photo" sizes={WIDE} caption="잔디 정원 — 한옥으로 둘러싸인 마당"/>
+    <h2 id="dgs-story-title" className="dgs-story-title">부모님과 떠나는 한옥 효도여행</h2>
+    <div className="dgs-family-stories">
+      <article>
+        <Photo id={17} sizes={FAMILY_PHOTO} caption="나무 기둥을 따라 이어지는 단궁의 마루"/>
+        <h3>“어릴 땐 마당에서 뭐 하고 노셨어요?”</h3>
+        <p>처마 아래 부모님과 나란히 앉아 보세요. 마루에 걸터앉아 먹던 간식부터 해 질 때까지 하던 놀이까지, 오늘은 부모님의 어린 시절 이야기를 듣는 날입니다.</p>
+      </article>
+      <article>
+        <Photo id={12} sizes={FAMILY_PHOTO} caption="단궁 독채 안에 마련된 식탁"/>
+        <h3>우리 식구끼리 웃고 떠드는 저녁</h3>
+        <p>독채에는 하루 한 팀만 머물러요. 거실도 식탁도 우리 가족만 쓰니, 저녁을 먹다 웃음이 터져도 옆 테이블 눈치를 볼 필요가 없어요.</p>
+        <small>음악과 야외 활동은 이용 시간·음량을 미리 협의해 주세요.</small>
+      </article>
     </div>
 
     <div className="dgs-seasons" id="four-seasons">
@@ -115,7 +122,7 @@ export function DangungStory() {
       <div className="dgs-section-heading"><div><span className="dgs-kicker">A DAY AT DANGUNG</span><h2 id="dgs-day-title">단궁에서의 하루</h2></div></div>
       <div className="dgs-feature-grid">
         <article><Photo id={18} caption="한옥 전경 — 정원에서 바라본 모습"/><span className="dgs-kicker">TOGETHER</span><h3>함께 머무는 한옥</h3><p>따로 흩어지지 않고 한 공간에서. 모처럼 모인 사람들과 독채에서 보내는 하루.</p></article>
-        <article><Photo id={17} sizes={HALF} caption="처마 아래 — 마루와 의자"/><span className="dgs-kicker">REST</span><h3>처마 아래의 쉼</h3><p>정원을 바라보며 쉬어가는 자리. 차 한 잔과 함께 느긋한 대화를 나눠보세요.</p></article>
+        <article><Photo id={6} sizes={HALF} caption="잔디 정원에서 바라본 한옥"/><span className="dgs-kicker">FAMILY PHOTO</span><h3>마당에 모여 가족사진 한 장</h3><p>한옥 처마가 한눈에 들어오는 잔디 마당. 다 같이 어깨를 맞대고 오늘의 모습을 남겨보세요.</p></article>
         <article><Photo id={19} sizes={HALF} caption="정원의 길 — 계단과 초록"/><span className="dgs-kicker">GARDEN</span><h3>산책이 되는 정원</h3><p>한옥과 초록을 배경으로 걷고, 머물고, 함께한 날의 사진을 남겨보세요.</p></article>
       </div>
       <div className="dgs-care"><span className="dgs-kicker">THE PEOPLE & CARE</span><h3>다음 머무름을 준비하는 마음</h3><p>대리석 리모델링으로 새롭게 단장한 실내.<br/>침구류는 매일 세탁하고, 단궁 직원이 직접 청소합니다.</p></div>
