@@ -8,7 +8,7 @@ import { getPhoto, photoPath, photoSrcSet } from '@/components/dangung/Photos';
 import { dangungBlogPosts, dangungBlogSearch } from '@/lib/dangung-blog-posts';
 
 // 단궁 숙박 페이지의 본문. 디자인 원칙은 '있는 그대로' —
-//  · 사진은 받은 그대로 쓴다. 본문에서는 잘라내지 않고 원래 비율로 크게 보여 주고, 기록 사진처럼 짧은 설명만 붙인다.
+//  · 단궁 현장 사진은 받은 그대로 쓰고, 외부 모임 예시 사진에는 출처를 표시한다. 본문에서는 잘라내지 않고 원래 비율로 크게 보여 주고, 기록 사진처럼 짧은 설명만 붙인다.
 //  · 한지색 바탕에 먹색 글자, 소나무색과 나무색만 포인트로 쓴다. 꾸밈 효과와 움직임은 넣지 않는다.
 //  · 문구는 사진과 운영 안내에서 확인되는 사실만 적는다.
 const chat = 'http://pf.kakao.com/_VyING/chat';
@@ -16,7 +16,7 @@ const map = 'https://map.naver.com/p/search/%EB%8B%A8%EA%B6%81%EA%B3%B0%ED%83%95
 
 // 본문 너비에 놓이는 사진 / 화면 폭 절반 / 네 칸으로 나뉜 사진이 차지하는 폭
 const WIDE = '(max-width: 980px) 92vw, 760px';
-const FAMILY_PHOTO = '(max-width: 600px) calc(100vw - 40px), (max-width: 980px) 46vw, (max-width: 1320px) 45vw, 600px';
+const STORY_PHOTO = '(max-width: 600px) calc(100vw - 40px), (max-width: 980px) min(42vw, 305px), (max-width: 1320px) 30vw, 395px';
 const HALF = '(max-width: 980px) 92vw, 560px';
 const QUARTER = '(max-width: 600px) 46vw, (max-width: 980px) 23vw, 300px';
 
@@ -28,6 +28,15 @@ function Photo({ id, caption, className = '', sizes = WIDE }: { id: number; capt
       <img src={photoPath(id)} srcSet={photoSrcSet(id)} sizes={sizes} alt={photo.alt} width={photo.width} height={photo.height} loading="lazy" decoding="async"/>
     </button>
     {caption !== false && <figcaption>{caption ?? photo.label}</figcaption>}
+  </figure>;
+}
+
+// 모임 예시 사진은 단궁 현장 갤러리와 구분한다.
+function GatheringPhoto({ name, alt, photographer, source }: { name: string; alt: string; photographer: string; source: string }) {
+  const path = `/hotel/dangung/gatherings/${name}`;
+  return <figure className="dgs-photo">
+    <img src={`${path}-960.webp`} srcSet={`${path}-480.webp 480w, ${path}-960.webp 960w`} sizes={STORY_PHOTO} alt={alt} width={960} height={641} loading="lazy" decoding="async"/>
+    <figcaption><span>모임 예시 사진 · <a href={source} target="_blank" rel="noopener noreferrer">{photographer} / Pexels</a></span></figcaption>
   </figure>;
 }
 
@@ -50,8 +59,8 @@ export function DangungHero() {
       <div className="dgs-hero-copy">
         <p className="dgs-kicker">경기 양주 · 한옥 스테이</p>
         <h1 id="dangung-title">단궁</h1>
-        <p className="dgs-hero-lead">부모님의 옛이야기가<br/> 시작되는 한옥</p>
-        <p className="dgs-hero-description">부모님께 한옥에서의 하루를 선물하세요. 하룻밤 머물 독채와 가족 모임을 위한 파티룸이 있습니다.</p>
+        <p className="dgs-hero-lead">이번 모임은<br/> 한옥에서 만나요</p>
+        <p className="dgs-hero-description">동아리 MT와 동호회 정모는 파티룸에서, 부모님과의 하룻밤은 한옥 독채에서 보내세요.</p>
         <div className="dgs-hero-actions" role="group" aria-label="이용 공간 선택">
           <a href="#booking" className="dgs-hero-cta dgs-hero-cta-primary">독채 예약 <SectionArrow/></a>
           <a href="#party-booking" className="dgs-hero-cta dgs-hero-cta-secondary">파티룸 예약 <SectionArrow/></a>
@@ -77,18 +86,31 @@ export function DangungNavigation() {
 // 화면 폭을 넓게 쓰는 소개 — 풍경, 네 계절, 재료. 예약 영역은 이 아래 본문 옆에 붙는다.
 export function DangungIntro() {
   return <section className="dgs-intro" id="stay-story" aria-labelledby="dgs-story-title">
-    <h2 id="dgs-story-title" className="dgs-story-title">부모님과 떠나는 한옥 효도여행</h2>
-    <div className="dgs-family-stories">
+    <h2 id="dgs-story-title" className="dgs-story-title">누구와 함께 오세요?</h2>
+    <div className="dgs-gathering-stories">
       <article>
-        <Photo id={17} sizes={FAMILY_PHOTO} caption="나무 기둥을 따라 이어지는 단궁의 마루"/>
-        <h3>“어릴 땐 마당에서 뭐 하고 노셨어요?”</h3>
-        <p>처마 아래 부모님과 나란히 앉아 보세요. 마루에 걸터앉아 먹던 간식부터 해 질 때까지 하던 놀이까지, 오늘은 부모님의 어린 시절 이야기를 듣는 날입니다.</p>
+        <GatheringPhoto name="game-night" alt="테이블에 둘러앉은 친구들이 보드게임을 하며 웃는 모습" photographer="Pavel Danilyuk" source="https://www.pexels.com/photo/smiling-friends-playing-board-game-on-table-8111365/"/>
+        <div>
+          <h3>동아리 MT, 첫 판은 보드게임</h3>
+          <p>각자 좋아하는 게임을 하나씩 챙겨 오세요. 처음 본 신입도 어색했던 선배도, 같은 팀이 되면 금세 응원할 사이가 돼요.</p>
+          <a className="dgs-text-link" href="#party-room">파티룸 시간대·요금 보기 →</a>
+        </div>
       </article>
       <article>
-        <Photo id={12} sizes={FAMILY_PHOTO} caption="단궁 독채 안에 마련된 식탁"/>
-        <h3>우리 식구끼리 웃고 떠드는 저녁</h3>
-        <p>독채에는 하루 한 팀만 머물러요. 거실도 식탁도 우리 가족만 쓰니, 저녁을 먹다 웃음이 터져도 옆 테이블 눈치를 볼 필요가 없어요.</p>
-        <small>음악과 야외 활동은 이용 시간·음량을 미리 협의해 주세요.</small>
+        <GatheringPhoto name="pizza-night" alt="여러 사람이 테이블 가운데 놓인 피자를 한 조각씩 나누는 모습" photographer="Alejandro Aznar" source="https://www.pexels.com/photo/hands-holding-slices-of-pizzas-12557604/"/>
+        <div>
+          <h3>동호회 정모, 오늘은 얼굴 보고</h3>
+          <p>단톡방에서 시작한 이야기를 한 테이블에서 이어가세요. 파티룸은 하루 한 팀만 쓰니 우리끼리 웃고 떠들며 느긋하게 모일 수 있어요.</p>
+          <a className="dgs-text-link" href="#party-booking">파티룸 예약 날짜 보기 →</a>
+        </div>
+      </article>
+      <article>
+        <Photo id={17} sizes={STORY_PHOTO} caption="단궁 현장 사진 · 처마 아래 나무 마루"/>
+        <div>
+          <h3>부모님과 마루에 앉아 듣는 옛이야기</h3>
+          <p>“어릴 땐 마당에서 뭐 하고 노셨어요?” 처마 아래 나란히 앉아 묻고, 저녁엔 우리 식구만 쓰는 독채에서 이야기를 이어가는 효도여행이에요.</p>
+          <a className="dgs-text-link" href="#booking">독채 예약 날짜 보기 →</a>
+        </div>
       </article>
     </div>
 

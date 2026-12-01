@@ -19,7 +19,25 @@ test('published stay content retains all 22 photos and care details',()=>{
  const React=require('react'),{renderToStaticMarkup}=require('react-dom/server'),fs=require('node:fs'),path=require('node:path');
  const {DangungHero,DangungIntro,DangungStory,DangungGuide,DangungClosing}=load('components/dangung/Landing.tsx',{'@/components/dangung/Notice':()=>null,'./PartyRoom.module.css':{default:{}},'@/components/dangung/Availability':{StayOccupancy:()=>null}});
  const html=[DangungHero,DangungIntro,DangungStory,DangungGuide,DangungClosing].map(Component=>renderToStaticMarkup(React.createElement(Component))).join('');
- const src=[...html.matchAll(/ src="([^"]+)"/g)].map(m=>m[1]);
+ const photoSources=[...html.matchAll(/ src="([^"]+)"/g)].map(m=>m[1]);
+ const exampleDirectory='/hotel/dangung/gatherings/';
+ const src=photoSources.filter(file=>!file.startsWith(exampleDirectory));
+ const examples=photoSources.filter(file=>file.startsWith(exampleDirectory));
+ assert.deepEqual(examples,[exampleDirectory+'game-night-960.webp',exampleDirectory+'pizza-night-960.webp']);
+ const exampleFigures=[...html.matchAll(/<figure[^>]*>([\s\S]*?)<\/figure>/g)].map(match=>match[1]).filter(figure=>figure.includes(exampleDirectory));
+ assert.equal(exampleFigures.length,examples.length);
+ for(const figure of exampleFigures){
+  assert.match(figure,/모임 예시 사진/);
+  assert.match(figure,/href="https:\/\/www\.pexels\.com\/photo\//);
+  assert.doesNotMatch(figure,/data-photo=/);
+ }
+ for(const file of examples){
+  for(const width of [480,960]){
+   const variant=file.replace('960.webp',width+'.webp');
+   assert.ok(html.includes(variant+' '+width+'w'));
+   assert.ok(fs.statSync(path.join(__dirname,'../public',variant)).size>0);
+  }
+ }
  const {dangungGalleryPhotos,photoPath}=load('components/dangung/Photos.ts');
  assert.equal(dangungGalleryPhotos[0].id,18);
  assert.equal(new Set([...src,...dangungGalleryPhotos.map(photo=>photoPath(photo.id))]).size,22);
