@@ -56,15 +56,19 @@ test('published stay content retains all 22 photos and care details',()=>{
  assert.deepEqual(materials,[3,17,16,6]);
  for(const text of ['기와','나무','돌','잔디','단궁을 이루는 것들','네 계절, 네 가지 단궁'])assert.ok(html.includes(text),text);
 });
-test('the stay page keeps photographs as they are: no cropping in the body, no decoration or new motion',()=>{
+test('the stay page preserves photographs and limits glass to interface surfaces',()=>{
  const fs=require('node:fs'),path=require('node:path');
  const css=fs.readFileSync(path.join(__dirname,'../components/dangung/stay.css'),'utf8');
  // 본문 사진은 원래 비율 그대로 (가로 폭에 맞추고 높이는 자동) — 비율을 강제하거나 잘라내지 않는다
  assert.match(css,/\.dg-stay-page \.dgs-photo img \{ display: block; width: 100%; height: auto; \}/);
  assert.doesNotMatch(css,/\.dgs-photo[^{]*img[^{]*\{[^}]*(aspect-ratio|object-fit)/);
- // 한지색 바탕과 먹색 글자, 그림자·키프레임 애니메이션 없음
- assert.match(css,/--paper: #f5f2ea;/);assert.match(css,/--ink: #23261f;/);
- assert.doesNotMatch(css,/@keyframes/);assert.doesNotMatch(css.replace(/box-shadow: none/g,''),/box-shadow/);
+ // Glass belongs to chrome, not photos or payment interfaces. Respect solid-surface fallback.
+ assert.match(css,/\.dgs-hero-copy \{[^}]*background: var\(--glass-panel\)/);
+ assert.match(css,/\.dgs-nav, \.dg-stay-page \.booking-dock \{[^}]*backdrop-filter: blur\(10px\)/);
+ assert.match(css,/@media \(prefers-reduced-transparency: reduce\)/);
+ assert.match(css,/\.dg-checkout-dialog\.booking-dialog \{ background: #fff;/);
+ assert.doesNotMatch(css,/\.(?:dgs-photo|dgs-gallery-main|dgs-room-slideshow)[^{]*\{[^}]*(?:box-shadow|(?:backdrop-)?filter):/);
+ assert.doesNotMatch(css,/@keyframes/);
  // 마우스 오버 표시는 마우스 환경에서만 (터치에서는 누른 뒤에도 남는다)
  for(const line of css.split('\n'))if(/:hover/.test(line))assert.ok(/@media \(hover: hover\)/.test(line),line.slice(0,90));
  const page=fs.readFileSync(path.join(__dirname,'../app/hotel/dangung/page.tsx'),'utf8');
