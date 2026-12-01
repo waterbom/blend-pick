@@ -47,7 +47,7 @@ test('published stay content retains all 22 photos and care details',()=>{
   for(const width of [240,720,1200])assert.ok(fs.statSync(`${base}-${width}.webp`).size<original,`photo ${id} ${width}w is lighter than the original`);
  }
  assert.match(html,/침구류는 매일 세탁/);assert.match(html,/단궁 직원이 직접 청소/);
- assert.match(html,/파티룸 데이타임/);assert.doesNotMatch(html,/DRAFT|전달 예정|초안 검토|제시가/);
+ assert.match(html,/데이타임 연장·퇴실 안내/);assert.doesNotMatch(html,/DRAFT|전달 예정|초안 검토|제시가/);
  // 구간과 바로가기: 메뉴가 가리키는 곳과 예약 안내의 세부 항목이 모두 있다
  for(const id of ['stay-story','four-seasons','materials','highlights','rooms','food','bbq','cafe','location','stay','memory','blog'])assert.ok(html.includes(`id="${id}"`),id);
  // 네 계절과 단궁을 이루는 재료 — 재료는 받은 사진의 한 부분을 가까이 본 것이다

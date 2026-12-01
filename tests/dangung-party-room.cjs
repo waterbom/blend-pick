@@ -13,8 +13,12 @@ test('two proposed publication choices never accidentally mix the other time off
 test('full catalog supports separately labeling cleaning and does not start online booking',()=>{
  const html=render('both',true);
  for(const price of ['330,000원','390,000원','250,000원','290,000원','180,000원','220,000원','230,000원','270,000원'])assert.ok(html.includes(price),price);
- assert.equal((html.match(/청소비 50,000원 별도/g)||[]).length,4);
- assert.equal((render('both').match(/청소비 50,000원 별도/g)||[]).length,3);
+ assert.equal((html.match(/<th scope="row">/g)||[]).length,4);
+ assert.equal((html.match(/청소비/g)||[]).length,1);
+ assert.match(html,/청소비<\/dt><dd>예약당 <strong>50,000원<\/strong> 별도<\/dd>/);
+ assert.match(render('both'),/별도 \(숙박 · 오후 타임 · 저녁 타임 이용 시\)/);
+ assert.match(render('daytime'),/별도 \(숙박 이용 시\)/);
+ assert.doesNotMatch(render('four-hour'),/이용 시\)/);
  assert.doesNotMatch(html,/\/api\/dangung|type="submit"/);
 });
 
