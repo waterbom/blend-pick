@@ -63,7 +63,7 @@ test('both storefront product loaders carry configured postal regions into deliv
  await product(1,{island_shipping_cost:5000,remote_zipcodes:'12345'});
  const sanji=await load('lib/sanji-data.ts',mocks).getSanjiProduct(id(1));
  assert.equal(sanji.remote_zipcodes,'12345');assert.match(shipping.shippingLabel(sanji),/지정 지역 추가 5,000원/);
- await query("INSERT INTO products_shop(id,name,category,status,stock,price,supply_price,shipping_type,shipping_cost,tax_type,island_shipping_cost,remote_zipcodes) VALUES($1,'테스트','생활','active',100,20000,10000,'paid',3000,'taxable',5000,'12345')",[id(2)]);site='blendpick';
+ await query("INSERT INTO products_shop(id,name,category,status,stock,price,supply_price,shipping_type,shipping_cost,tax_type,island_shipping_cost,remote_zipcodes,is_visible) VALUES($1,'테스트','생활','active',100,20000,10000,'paid',3000,'taxable',5000,'12345',true)",[id(2)]);site='blendpick';
  const page=load('app/products/[id]/page.tsx',{...mocks,'next/navigation':{notFound(){throw Error('NOT_FOUND');},redirect(){throw Error('REDIRECT');}},
   '@/components/Header':()=>null,'@/components/ProductDetail':()=>null,'@/components/ProductSearchSummary':()=>null,'@/components/blend/ProductPolicy':()=>null,'@/components/blend/ProductPolicy.module.css':{}});
  const metadata=await page.generateMetadata({params:Promise.resolve({id:id(2)}),searchParams:Promise.resolve({})});
