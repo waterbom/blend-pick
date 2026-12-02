@@ -52,6 +52,12 @@ const fmtDate = (s: string) => {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
 };
 
+const linkCloseFormat = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+const formatLinkClose = (ms: number) => linkCloseFormat.format(ms).replaceAll("-", ".");
+
 function Stars({ n, size = 12 }: { n: number; size?: number }) {
   return (
     <span aria-label={`${n}점`} style={{ display: "inline-flex", gap: 1 }}>
@@ -94,7 +100,9 @@ export default function SanjiSalesPage({ product, images, options, recommendedOp
     return () => clearInterval(id);
   }, [product.sale_start_at, product.sale_end_at, linkCode]);
   const startMs = product.sale_start_at ? new Date(product.sale_start_at).getTime() : null;
-  const endMs = product.sale_end_at ? new Date(product.sale_end_at).getTime() : null;
+  const publicEnd = product.sale_end_at ? new Date(product.sale_end_at).getTime() : null;
+  const linkEnd = linkCode && product.link_end_at ? new Date(product.link_end_at).getTime() : null;
+  const endMs = linkEnd === null ? publicEnd : Math.min(linkEnd, publicEnd ?? Infinity);
   const saleState: "upcoming" | "open" | "ended" =
     startMs && startMs > nowMs ? "upcoming" : endMs && endMs <= nowMs ? "ended" : "open";
   const soldout = demo || product.status !== "active" || product.stock === 0;
@@ -289,7 +297,7 @@ export default function SanjiSalesPage({ product, images, options, recommendedOp
     ...(product.origin ? [["원산지", product.origin] as [string, string]] : []),
     ["배송", shippingLabel(product)],
     ["출고", expectedShipLabel(product.expected_ship_date)],
-    ...(product.sale_end_at ? [["판매기간", `${fmtDate(product.sale_end_at)} 까지`] as [string, string]] : []),
+    ...(endMs != null && Number.isFinite(endMs) ? [["판매기간", `${linkCode ? formatLinkClose(endMs) + " (한국시간)" : fmtDate(new Date(endMs).toISOString())} 까지`] as [string, string]] : []),
     ["운영", "블랜드펀치 (BLEND PUNCH)"],
     ["문의", "카카오톡 채널 산지픽"],
   ];

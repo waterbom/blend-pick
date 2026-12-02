@@ -306,7 +306,7 @@ export default function ProductFormClient({ mode, productId }: Props) {
   const validLinkInput = (value: string | undefined) =>
     value !== undefined && value !== "" && Number.isSafeInteger(Number(value))
     && Number(value) >= 0 && Number(value) <= 2147483647;
-  const linkPriceWarning = activeLinkOptions.length > 0
+  const linkPriceWarning = options.some(o => o.name.trim())
     ? activeLinkOptions.some(o => validLinkInput(o.linkPrice)) ? ""
       : "옵션 상품의 비전시 가격이 비어 있어요. 해결방법: 아래 '옵션별 판매가격'에서 판매할 옵션 하나 이상에 링크 전용 가격을 입력해주세요. 상단 링크가격은 옵션 상품에 적용되지 않습니다."
     : validLinkInput(form.link_price) ? ""
@@ -550,25 +550,7 @@ export default function ProductFormClient({ mode, productId }: Props) {
       });
       const d = await readApiJson(res);
       if (res.ok && d.ok !== false && !d.error) {
-        // 비전시 링크를 켰는데 아직 코드가 없으면 저장과 함께 자동 발급 (등록 직후 / 수정에서 처음 켠 경우)
-        const periodChanged = mode === "edit"
-          && (form.link_start_at !== savedLinkPeriod.start || form.link_end_at !== savedLinkPeriod.end);
-        // Price-only edits preserve the existing link code: no issuance or timestamp bump.
-        if (useLink && isSanjiCat && (mode === "new" || !linkCode || periodChanged)
-          && Date.parse(kstISO(form.link_end_at)!) > Date.now()) {
-          const saved = d;
-          const savedId = mode === "new" ? saved.id : productId;
-          if (savedId) {
-            try {
-              const lr = await fetch(`/api/admin/products/${savedId}/secret-link`, {
-                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({expected_updated_at:saved.updated_at}),
-              });
-              await readApiJson(lr, "비전시 링크 발급에 실패했습니다.");
-            } catch (error) {
-              alert(`상품은 저장됐지만 비전시 링크 발급 결과를 확인하지 못했어요. 수정 화면에서 링크 상태를 확인해주세요. ${apiErrorMessage(error)}`);
-            }
-          }
-        }
+        if (d.link_issued) alert("상품을 저장하고 비전시 링크를 발급했습니다. 상품 목록에서 새 링크를 복사할 수 있어요.");
         router.push("/admin/products");
         router.refresh();
       } else {
@@ -925,7 +907,7 @@ export default function ProductFormClient({ mode, productId }: Props) {
             <span>
               <span className="block text-sm font-semibold text-gray-800">비전시 링크 사용</span>
               <span className="block text-xs text-gray-400 mt-0.5">
-                상품은 평소처럼 전시(메인·목록·검색)되고, 이 링크로 들어온 사람에게만 아래 링크가격이 적용돼요. 링크는 어디에도 노출되지 않아요.
+                목록 전시 여부는 바뀌지 않아요. 이 링크로 들어온 사람에게만 아래 전용 가격이 적용돼요.
               </span>
             </span>
           </label>
@@ -936,7 +918,7 @@ export default function ProductFormClient({ mode, productId }: Props) {
                 <div><label className={lbl}>링크 시작 (한국시간)</label><input type="datetime-local" required value={form.link_start_at} onChange={e=>set("link_start_at",e.target.value)} className={inp}/></div>
                 <div><label className={lbl}>링크 종료 (한국시간)</label><input type="datetime-local" required value={form.link_end_at} onChange={e=>set("link_end_at",e.target.value)} className={inp}/></div>
               </Grid2>
-              <p className="text-xs text-gray-500">한 기간에 링크 하나만 사용합니다. 시작 전·종료 후에는 “잘못된 요청입니다”로 표시하고 구매를 차단합니다. 기간을 바꾸면 기존 링크가 해제됩니다.</p>
+              <p className="text-xs text-gray-500">한 기간에 링크 하나만 사용합니다. 시작 전·종료 후에는 “잘못된 요청입니다”로 표시하고 구매를 차단합니다. 새 기간을 저장하고 발급하는 데 성공하면 기존 링크가 해제됩니다. 저장이 거절되면 기존 설정은 유지됩니다.</p>
               <Grid2>
                 <div>
                   <label className={lbl}>전시가격 (판매가)</label>

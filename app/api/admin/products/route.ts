@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyAdminToken } from "@/lib/auth";
 import shopPool from "@/lib/db-shop";
-import { linkSettingsError, saveLinkSettings } from "@/lib/admin-secret-link";
+import { ensureSavedSecretLink, linkSettingsError, saveLinkSettings } from "@/lib/admin-secret-link";
 import { currentAdminSite, adminProductScopeSql } from "@/lib/admin-site";
 import { productInputError } from "@/lib/product-required";
 async function getAdmin() {
@@ -38,13 +38,15 @@ async function handlePOST(req: Request) {
     if (linkError)
         return NextResponse.json({ error: linkError }, { status: 400 });
     const { name, brand, description, price, original_price, instant_discount_price, supply_price, influencer_rate, stock, category: rawCategory, status, sale_type, presale_enabled, presale_start_at, presale_end_at, sale_start_at, sale_end_at, tax_type, shipping_type, shipping_cost, free_shipping_threshold, per_unit_shipping_cost, shipping_carrier, shipping_attr, island_shipping_cost, installation_cost, release_address, return_address, return_cost_oneway, return_cost_roundtrip, exchange_cost_oneway, exchange_cost_roundtrip, as_notes, manufacturer, origin_country, product_condition, manufacture_date, main_image, extra_images, options, addons, addon_multi, is_visible, link_price, } = body;
-    // 비밀링크 가격 — 0 이상 정수만 (링크 코드는 등록 후 수정 화면에서 발급)
+    // 비밀링크 가격 — 0 이상 정수만
     const linkPrice = link_price == null || link_price === "" ? null : Math.max(0, Math.round(Number(link_price)) || 0);
     if (!name || price == null) {
         return NextResponse.json({ error: "상품명과 가격은 필수입니다" }, { status: 400 });
     }
     // 산지픽 어드민에서 등록하면 산지픽 카테고리로만 — 다른 카테고리를 골랐거나 비었으면 '산지픽 농산물'
     const site = (await currentAdminSite()).key;
+    if (site !== "sanjipick" && body.revoke_link === false)
+        return NextResponse.json({ error: "비전시 링크는 산지픽에서 설정해주세요." }, { status: 400 });
     const sanjiCats = adminProductScopeSql("sanjipick", "category", 1).param;
     const category = site === "sanjipick" && !sanjiCats.includes(rawCategory || "") ? "산지픽 농산물" : rawCategory;
     if (!category)
@@ -149,11 +151,13 @@ async function handlePOST(req: Request) {
                 }
             }
         }
-        await saveLinkSettings(client, productId, body);
+        const linkSettings = await saveLinkSettings(client, productId, body);
+        const linkIssued = site === "sanjipick" && body.revoke_link === false
+            ? await ensureSavedSecretLink(client, productId, linkSettings.changed) : false;
         await saveProductLogistics(client, productId, body);
         const saved = await client.query("SELECT updated_at FROM products_shop WHERE id=$1", [productId]);
         await client.query("COMMIT");
-        return NextResponse.json({ id: productId, updated_at: saved.rows[0].updated_at }, { status: 201 });
+        return NextResponse.json({ id: productId, updated_at: saved.rows[0].updated_at, link_issued: linkIssued }, { status: 201 });
     }
     catch (e) {
         await rollbackSafely(client);

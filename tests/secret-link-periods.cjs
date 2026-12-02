@@ -202,3 +202,59 @@ test('paid channel totals avoid item fanout; refunds survive expiry/deletion and
  assert.equal(hidden.orders,2);assert.equal(Number(hidden.units),5);assert.equal(Number(hidden.gross),25000);assert.equal(Number(hidden.refunds),3000);assert.equal(hidden.unresolved,1);assert.equal(shown.unresolved,1);
  assert.equal((await load('lib/link-sales.ts',mocks).getLinkSales('blendpick',start,end)).length,0);
 });
+
+test('enabled Sanjipick products are issued within each create and rejected edits preserve the entire previous offer',async()=>{
+ const create=load('app/api/admin/products/route.ts',mocks).POST;
+ const detail=load('app/api/admin/products/[id]/route.ts',mocks);
+ const body={name:'회귀 테스트 사과',price:10000,supply_price:5000,category:'산지픽',stock:20,status:'active',shipping_type:'free',
+   link_price:8000,link_start_at:start,link_end_at:end,revoke_link:false,options:[],addons:[],extra_images:[]};
+ const req=(method,b)=>new Request('https://sanjipick.blendpunch.com/',{method,headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+ const createOne=async(name)=>{
+   const res=await create(req('POST',{...body,name}));
+   assert.equal(res.status,201);const made=await res.json();assert.equal(made.link_issued,true);return made;
+ };
+ const one=await createOne(body.name),two=await createOne('두 번째 공구');
+ const ctx={params:Promise.resolve({id:one.id})};
+ const read=async(pid)=> (await db.query('SELECT name,link_code,link_price,link_start_at,link_end_at,updated_at FROM products_shop WHERE id=$1',[pid])).rows[0];
+ const original=await read(one.id);
+ assert.ok(original.link_code);
+ assert.notEqual(original.link_code,(await read(two.id)).link_code);
+ const patch=(fields)=>detail.PATCH(req('PATCH',{...body,expected_updated_at:original.updated_at,...fields}),ctx);
+ const refused=await patch({name:'바뀌면 안 되는 이름',link_price:6000,link_end_at:new Date(Date.parse(end)+60000).toISOString()});
+ assert.equal(refused.status,409);
+ assert.match((await refused.json()).error,/변경되지 않았습니다/);
+ assert.deepEqual(await read(one.id),original);
+ assert.equal((await db.query('SELECT revoked_at FROM product_secret_links WHERE code=$1',[original.link_code])).rows[0].revoked_at,null);
+ const next={link_start_at:end,link_end_at:new Date(Date.parse(end)+3600000).toISOString()};
+ const accepted=await patch(next);assert.equal(accepted.status,200);
+ const updated=await accepted.json();assert.equal(updated.link_issued,true);
+ const replaced=await read(one.id);assert.notEqual(replaced.link_code,original.link_code);
+ const same=await patch({...next,expected_updated_at:updated.updated_at,link_price:7000});
+ assert.equal(same.status,200);assert.equal((await same.json()).link_issued,false);
+ assert.equal((await read(one.id)).link_code,replaced.link_code);
+ assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM product_secret_links WHERE product_id=$1',[one.id])).rows[0].n,2);
+});
+
+test('buyer display uses the earlier applicable close in Korean time without altering the public offer',()=>{
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+ const Page=load('components/sanji/SanjiSalesPage.tsx',{'next/navigation':{useRouter:()=>({push(){}})}}).default;
+ const render=(publicEnd,privateEnd,linkCode)=>renderToStaticMarkup(React.createElement(Page,{product:{id:id(1),name:'테스트 사과',price:10000,stock:10,status:'active',sale_end_at:publicEnd,link_end_at:privateEnd,shipping_type:'free'},options:[],images:[],reviews:{list:[],total:0,average:0},stats:{buyers:0,sold:0,rebuyers:0},others:[],influencerId:null,linkCode,kakaoUrl:'',linkBase:''}));
+ assert.match(render('2099-01-04T06:00Z','2099-01-01T16:30Z',code),/2099\.01\.02 01:30 \(한국시간\) 까지/);
+ assert.match(render('2099-01-01T16:30Z','2099-01-04T06:00Z',code),/2099\.01\.02 01:30 \(한국시간\) 까지/);
+ assert.match(render(null,'2099-01-01T16:30Z',code),/2099\.01\.02 01:30 \(한국시간\) 까지/);
+ assert.doesNotMatch(render('2099-01-04T06:00Z','2099-01-01T16:30Z',null),/01:30 \(한국시간\)/);
+});
+
+test('Blendpick ordinary product detail and metadata use the same visibility gate',async()=>{
+ await db.exec('ALTER TABLE products_shop ADD COLUMN IF NOT EXISTS remote_zipcodes text[]');
+ await db.query("INSERT INTO products_shop(id,name,category,price,stock,status,is_visible) VALUES($1,'블랜드픽 회귀 상품','식품',10000,1,'active',false)",[id(333)]);
+ const page=load('app/products/[id]/page.tsx',{...mocks,'@/components/Header':()=>null,'@/components/ProductDetail':()=>null,'@/components/blend/ProductPolicy':()=>null,'@/components/blend/ProductPolicy.module.css':{}});
+ const params=Promise.resolve({id:id(333)}),searchParams=Promise.resolve({});
+ const meta=()=>page.generateMetadata({params,searchParams});
+ const hidden=await meta();
+ assert.equal(hidden.robots.index,false);
+ assert.doesNotMatch(JSON.stringify(hidden),/블랜드픽 회귀 상품/);
+ await assert.rejects(()=>page.default({params,searchParams}),error=>/NEXT_HTTP_ERROR_FALLBACK;404/.test(error.digest));
+ await db.query('UPDATE products_shop SET is_visible=true WHERE id=$1',[id(333)]);
+ assert.match(JSON.stringify(await meta()),/블랜드픽 회귀 상품/);
+});

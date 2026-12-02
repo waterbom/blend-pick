@@ -96,7 +96,7 @@ async function getProduct(id: string) {
     `SELECT id, name, brand, category, description, price, original_price,
             stock, status, shipping_type, shipping_cost, free_shipping_threshold, per_unit_shipping_cost, island_shipping_cost, remote_zipcodes, installation_cost, main_image, addon_multi,
             influencer_id, sale_start_at, sale_end_at, is_visible, to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date, to_jsonb(products_shop)->>'origin_country' AS origin_country
-     FROM products_shop WHERE id = $1 AND status IN ('active', 'soldout', 'ended')`,
+     FROM products_shop WHERE id = $1 AND is_visible = true AND status IN ('active', 'soldout', 'ended')`,
     [id]
   );
   return result.rows[0] as Product | undefined;
@@ -182,8 +182,14 @@ export default async function ProductDetailPage({
     if (inf) query.set("inf", inf);
     redirect(`https://${SITES.sanjipick.host}/p/${encodeURIComponent(id)}?${query}`);
   }
-  const [product, images, options, addons, reviews, reviewSummary, influencer] = await Promise.all([
-    getProduct(id),
+  const product = await getProduct(id);
+  if (!product) notFound();
+  if (productSite(product) === "sanjipick") {
+    const query = new URLSearchParams(); if (inf) query.set("inf", inf);
+    redirect(`https://${SITES.sanjipick.host}/p/${encodeURIComponent(id)}${query.size ? "?"+query : ""}`);
+  }
+
+  const [images, options, addons, reviews, reviewSummary, influencer] = await Promise.all([
     getImages(id),
     getOptions(id),
     getAddons(id),
@@ -191,12 +197,6 @@ export default async function ProductDetailPage({
     getReviewSummary(id),
     getInfluencer(inf),
   ]);
-
-  if (!product) notFound();
-  if (productSite(product) === "sanjipick") {
-    const query = new URLSearchParams(); if (inf) query.set("inf", inf);
-    redirect(`https://${SITES.sanjipick.host}/p/${encodeURIComponent(id)}${query.size ? "?"+query : ""}`);
-  }
 
   // 소속 인플루언서가 지정된 상품은 그 인플루언서의 링크로만 귀속
   // (다른 인플루언서가 남의 상품 링크를 만들어 공유해도 귀속되지 않게)

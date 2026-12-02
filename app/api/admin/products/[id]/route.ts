@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { verifyAdminToken } from "@/lib/auth";
 import shopPool from "@/lib/db-shop";
-import { linkSettingsError, saveLinkSettings } from "@/lib/admin-secret-link";
+import { ensureSavedSecretLink, linkSettingsError, saveLinkSettings } from "@/lib/admin-secret-link";
 import { productInputError } from "@/lib/product-required";
 async function getAdmin() {
     const cookieStore = await cookies();
@@ -56,12 +56,15 @@ async function handlePATCH(req: Request, { params }: {
     if (!admin)
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const { id } = await params;
-    const scope = adminProductScopeSql((await currentAdminSite()).key, "category", 2);
+    const site = (await currentAdminSite()).key;
+    const scope = adminProductScopeSql(site, "category", 2);
     const scoped = await shopPool.query(`SELECT id FROM products_shop WHERE id=$1 AND ${scope.sql} AND archived_at IS NULL`, [id, scope.param]);
     if (!scoped.rows.length)
         return NextResponse.json({ error: "Not found" }, { status: 404 });
     const body = await readJsonObject(req);
-    if (body.category && !((await currentAdminSite()).key === "sanjipick" ? scope.param.includes(body.category) : !scope.param.includes(body.category)))
+    if (site !== "sanjipick" && body.revoke_link === false)
+        return NextResponse.json({ error: "비전시 링크는 산지픽에서 설정해주세요." }, { status: 400 });
+    if (body.category && !(site === "sanjipick" ? scope.param.includes(body.category) : !scope.param.includes(body.category)))
         return NextResponse.json({ error: "현재 사이트의 카테고리를 선택해주세요." }, { status: 400 });
     const linkError = linkSettingsError(body);
     if (linkError)
@@ -98,7 +101,7 @@ async function handlePATCH(req: Request, { params }: {
             await client.query('ROLLBACK');
             return NextResponse.json({ error: '상품 또는 재고가 변경되었습니다. 새로고침 후 수정해주세요.' }, { status: 409 });
         }
-        await saveLinkSettings(client, id, body);
+        const linkSettings = await saveLinkSettings(client, id, body);
         await client.query(`
       UPDATE products_shop SET
         name = $1, brand = $2, description = $3,
@@ -182,10 +185,12 @@ async function handlePATCH(req: Request, { params }: {
                 }
             }
         }
+        const linkIssued = site === "sanjipick" && (body.revoke_link === false || linkSettings.replace)
+            ? await ensureSavedSecretLink(client, id, linkSettings.changed) : false;
         await saveProductLogistics(client, id, body);
         const saved = await client.query("SELECT updated_at FROM products_shop WHERE id=$1", [id]);
         await client.query("COMMIT");
-        return NextResponse.json({ ok: true, updated_at: saved.rows[0].updated_at });
+        return NextResponse.json({ ok: true, updated_at: saved.rows[0].updated_at, link_issued: linkIssued });
     }
     catch (e) {
         await rollbackSafely(client);
