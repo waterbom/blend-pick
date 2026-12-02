@@ -103,12 +103,22 @@ for(const scenario of [
   if(closed){assert.equal(buy.props.style.background,'#9f3038');assert.match(f.textOf(tree),/상품 정보는 확인할 수 있지만 구매는 할 수 없어요/);}
  }finally{f.close();}
 });
-test('Sanji detail exposes each purchasable grade with its own actual price',()=>{
+test('Sanji overview sorts purchasable grades by displayed price and preserves ties',()=>{
  const navigation={useRouter:()=>({push(){}})};
  const {SANJI_DEMO_PRODUCTS}=load('lib/sanji-demo.ts');const source=SANJI_DEMO_PRODUCTS[0];
  const View=load('components/sanji/SanjiSalesPage.tsx',{'next/navigation':navigation}).default;
- const html=renderToStaticMarkup(React.createElement(View,{product:{...source.product,id:'live',status:'active',stock:10},images:[],options:[{id:'a',name:'실속형',value:'70% 내외',extra_price:38900,stock:10,is_active:true},{id:'b',name:'고급형',value:'80% 내외',extra_price:47900,stock:10,is_active:true},{id:'c',name:'숨긴 등급',value:'판매중지',extra_price:1,stock:10,is_active:false}],reviews:{list:[],total:0,average:0},stats:{sold:0,buyers:0,rebuyers:0},others:[],influencerId:null,linkCode:null,kakaoUrl:'#',linkBase:''}));
- assert.match(html,/옵션별 구성·등급과 가격/);assert.match(html,/실속형: 70% 내외/);assert.match(html,/38,900원/);assert.match(html,/고급형: 80% 내외/);assert.match(html,/47,900원/);
+ const options=Object.freeze([
+  {id:'b',name:'고급형',value:'80% 내외',extra_price:47900,stock:10,is_active:true},
+  {id:'c',name:'숨긴 등급',value:'판매중지',extra_price:1,stock:10,is_active:false},
+  {id:'e',name:'기본형',value:'기본 구성',extra_price:null,stock:10,is_active:true},
+  {id:'a',name:'실속형',value:'70% 내외',extra_price:38900,stock:10,is_active:true},
+  {id:'d',name:'매진',value:'품절',extra_price:1,stock:0,is_active:true},
+ ]);
+ const html=renderToStaticMarkup(React.createElement(View,{product:{...source.product,id:'live',status:'active',stock:10,price:38900},images:[],options,reviews:{list:[],total:0,average:0},stats:{sold:0,buyers:0,rebuyers:0},others:[],influencerId:null,linkCode:null,kakaoUrl:'#',linkBase:''}));
+ const rows=[...html.matchAll(/class="sp-option-row"><span class="sp-option-name"><span>([^<]+)<\/span>.*?<strong>([^<]+)<\/strong>/g)];
+ assert.deepEqual(rows.map(([,label,price])=>[label,price]),[
+  ['기본형: 기본 구성','38,900원'],['실속형: 70% 내외','38,900원'],['고급형: 80% 내외','47,900원'],
+ ]);
 });
 test('Sanji shows one recommendation in the guide and purchase sheet without selecting or reordering options',()=>{
  const state=[];let cursor=0;

@@ -91,6 +91,9 @@ export default function SanjiSalesPage({ product, images, options, recommendedOp
   const priceBasis = scopedOffer ? sanjiPriceBasis(price, options) : null;
   const showHeadlinePrice = !scopedOffer || !!priceBasis;
   const unitOf = (extra: number | null | undefined) => extra ?? price;
+  const guideOptions = options
+    .filter(option => option.is_active && option.stock !== 0)
+    .sort((a, b) => unitOf(a.extra_price) - unitOf(b.extra_price));
 
   // ── 시간창·재고 ─────────────────────────────────────────────
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -494,8 +497,8 @@ export default function SanjiSalesPage({ product, images, options, recommendedOp
       {options.length > 0 && <>
         <section className="sp-option-guide" aria-labelledby="sp-options-title">
           <h2 id="sp-options-title">구성 한눈에 보기</h2>
-          <p>옵션별 구성·등급과 가격을 확인해주세요.<br/>상품명과 사진에 여러 구성이 포함될 수 있어요. 실제 구성은 선택한 옵션 기준입니다.</p>
-          {options.filter(o => o.is_active && o.stock !== 0).map(o => <div key={o.id} className="sp-option-row">
+          <p>낮은 가격순으로 옵션별 구성과 등급을 비교해 보세요.<br/>상품명과 사진에 여러 구성이 포함될 수 있어요. 실제 구성은 선택한 옵션 기준입니다.</p>
+          {guideOptions.map(o => <div key={o.id} className="sp-option-row">
             <span className="sp-option-name"><span>{optionText(o.name, o.value)}</span>{recommendedOption === o.id && <RecommendedBadge />}</span><strong>{won(unitOf(o.extra_price))}</strong>
           </div>)}
         </section>
