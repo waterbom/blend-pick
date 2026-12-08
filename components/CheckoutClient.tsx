@@ -1,5 +1,7 @@
 "use client";
 
+import RequestedShipDate from "@/components/RequestedShipDate";
+import { earliestShipDate, shipDateError, shippingMemoWithDate } from "@/lib/requested-ship-date";
 import { validateBuyerName } from "@/lib/validate-name";
 import { useState } from "react";
 import { commerceParams } from "@/lib/analytics";
@@ -51,8 +53,10 @@ export default function CheckoutClient({
     shippingAddress: "",
     shippingAddress2: "",
     shippingMemo: "",
+    requestedShipDate: "",
     sameAsBuyer: false,
   });
+  const [dateError, setDateError] = useState("");
   const [memoCustom, setMemoCustom] = useState(false); // 배송 메모 "직접 입력" 모드
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
@@ -84,6 +88,12 @@ export default function CheckoutClient({
       return;
     }
 
+    const error = shipDateError(form.requestedShipDate, earliestShipDate());
+    if (error) {
+      setDateError(error);
+      document.getElementById("requested-ship-date")?.focus();
+      return;
+    }
     setLoading(true);
 
     const checkoutData = {
@@ -105,7 +115,7 @@ export default function CheckoutClient({
       shippingZipcode: form.shippingZipcode,
       shippingAddress: form.shippingAddress,
       shippingAddress2: form.shippingAddress2,
-      shippingMemo: form.shippingMemo,
+      shippingMemo: shippingMemoWithDate(form.shippingMemo, form.requestedShipDate),
     };
     sessionStorage.setItem("checkoutData", JSON.stringify(checkoutData));
 
@@ -217,6 +227,12 @@ export default function CheckoutClient({
             <label className="ds-label">상세주소</label>
             <input name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
+          <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate()}
+            error={dateError}
+            onChange={requestedShipDate => {
+              setDateError("");
+              setForm(prev => ({ ...prev, requestedShipDate }));
+            }} />
           <div>
             <label className="ds-label">배송 메모</label>
             <select value={memoCustom ? "__custom__" : form.shippingMemo}

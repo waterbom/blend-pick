@@ -1,0 +1,36 @@
+"use client";
+
+type Props = {
+  value: string;
+  min: string;
+  onChange: (value: string) => void;
+  error: string;
+};
+
+export default function RequestedShipDate({ value, min, onChange, error }: Props) {
+  const [year, month, day] = value.split("-");
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor="requested-ship-date" className="ds-label">비고 · 희망 출고일 (선택)</label>
+        {value && (
+          <button type="button" className="mb-1.5 text-xs underline" onClick={() => onChange("")}>
+            날짜 지우기
+          </button>
+        )}
+      </div>
+      <input id="requested-ship-date" name="requestedShipDate" type="date"
+        className="ds-input min-w-0 max-w-full" value={value} min={min}
+        onChange={e => onChange(e.target.value)} aria-invalid={!!error}
+        aria-describedby={error ? "ship-date-hint ship-date-error" : "ship-date-hint"} />
+      {error && <p id="ship-date-error" role="alert" data-field-error className="mt-1.5 text-xs text-red-700">{error}</p>}
+      <p id="ship-date-hint" className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+        {value && !error ? (
+          <>{year}년 {Number(month)}월 {Number(day)}일에 출고를 요청해요.<br />실제 출고일은 달라질 수 있어요.</>
+        ) : (
+          <>상품을 보내는 날을 선택해 주세요.<br />비워두면 기본 일정에 따라 출고해요.</>
+        )}
+      </p>
+    </div>
+  );
+}

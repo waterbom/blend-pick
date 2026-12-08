@@ -4,6 +4,8 @@ import { useShippingQuote } from "@/lib/use-shipping-quote";
 import { commerceParams } from "@/lib/analytics";
 import { useMetaEvent } from "@/lib/use-meta-event";
 import ShippingQuoteSummary from "@/components/ShippingQuoteSummary";
+import RequestedShipDate from "@/components/RequestedShipDate";
+import { earliestShipDate, shipDateError, shippingMemoWithDate, shipDateProducts } from "@/lib/requested-ship-date";
 import { validateBuyerName } from "@/lib/validate-name";
 import { tossMobilePhone, payErrorMessage } from "@/lib/pay-utils";
 import CheckoutItemEditor from "@/components/CheckoutItemEditor";
@@ -76,6 +78,8 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     shippingAddress: "",
     shippingAddress2: "",
     shippingMemo: "",
+    requestedShipDate: "",
+    shipDateFor: "",
     sameAsBuyer: false,
   });
   const quoteItems=(checkoutData?.items||[]).map(i=>({product_id:i.product_id,option_id:i.option_id,quantity:i.quantity,price:i.price,is_addon:i.is_addon,name:i.name,link_code:i.link_code}));
@@ -105,6 +109,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
       if(!data?.items?.length){router.replace('/cart');return;}
       setCheckoutData(data);
       const restored=restoreCheckoutForm(sessionStorage.getItem(CHECKOUT_DRAFT_KEY),form);
+      if (restored && restored.shipDateFor !== shipDateProducts(data.items)) restored.requestedShipDate = "";
       if(restored){setForm(restored);setMemoCustom(!!restored.shippingMemo);setDraftNotice('입력하던 배송정보를 복원했습니다. 연락처 인증과 동의는 다시 확인해주세요.');}
       setDraftReady(true);
       const mains=data.items.filter(i=>!i.is_addon);
@@ -160,6 +165,8 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     if (!form.customerPhone) errs.customerPhone = "연락처를 입력해주세요.";
     if (phoneVerifyRequired && !phoneVerified) errs.phoneVerify = "비회원 주문은 휴대폰 인증 후 결제할 수 있어요.";
     if (!form.shippingAddress || !form.shippingZipcode) errs.shippingAddress = "주소 검색으로 배송지를 입력해주세요.";
+    const dateError = shipDateError(form.requestedShipDate, earliestShipDate(checkoutData.items));
+    if (dateError) errs.requestedShipDate = dateError;
     if (!privacyAgreed) errs.privacy = "개인정보 수집·이용에 동의해주세요.";
     setErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -192,7 +199,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
       shippingZipcode: form.shippingZipcode,
       shippingAddress: form.shippingAddress,
       shippingAddress2: form.shippingAddress2,
-      shippingMemo: form.shippingMemo,
+      shippingMemo: shippingMemoWithDate(form.shippingMemo, form.requestedShipDate),
       orderName,
       isCartOrder: true,
     };
@@ -249,7 +256,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
       </div>
 
       {draftNotice&&<p role="status" className="text-sm">{draftNotice}</p>}
-      {draftReady&&<p className="checkout-draft-note">배송정보는 이 탭에 30분간 임시저장됩니다. <button type="button" className="underline" onClick={()=>{sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);setForm(prev=>Object.fromEntries(Object.entries(prev).map(([k,v])=>[k,typeof v==='boolean'?false:''])) as typeof prev);setPhoneVerified(false);setPrivacyAgreed(false);setDraftNotice('저장된 배송정보를 지웠습니다.');}}>저장된 정보 지우기</button></p>}
+      {draftReady&&<p className="checkout-draft-note">배송정보는 이 탭에 30분간 임시저장됩니다. <button type="button" className="underline" onClick={()=>{sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);setForm(prev=>Object.fromEntries(Object.entries(prev).map(([k,v])=>[k,typeof v==='boolean'?false:''])) as typeof prev);setPhoneVerified(false);setPrivacyAgreed(false);clearError("requestedShipDate");setDraftNotice('저장된 배송정보를 지웠습니다.');}}>저장된 정보 지우기</button></p>}
       {catalogError&&<p role="alert" className="text-sm text-red-700">{catalogError} <a href="/cart" className="underline">장바구니 확인</a></p>}
       {hasPendingEdits&&<p role="status" className="text-sm">수정한 옵션·수량을 적용하거나 취소한 뒤 결제해주세요.</p>}
       <div className="commerce-layout"><div className="commerce-fields">
@@ -397,6 +404,12 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
             <label className="ds-label" htmlFor="checkout-address2">상세주소</label>
             <input id="checkout-address2" autoComplete="shipping address-line2" name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
+          <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate(checkoutData.items)}
+            error={errors.requestedShipDate || ""}
+            onChange={requestedShipDate => {
+              clearError("requestedShipDate");
+              setForm(prev => ({ ...prev, requestedShipDate, shipDateFor: shipDateProducts(checkoutData.items) }));
+            }} />
           <div>
             <label className="ds-label">배송 메모</label>
             <DsSelect

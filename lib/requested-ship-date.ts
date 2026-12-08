@@ -1,0 +1,33 @@
+import { kstDayKey } from "@/lib/groupbuy-calendar";
+
+type ShipItem = { product_id: string | null; is_addon?: boolean; expected_ship_date?: string | null };
+
+// Address drafts are shared across checkouts. A requested date belongs to this set of products.
+export function shipDateProducts(items: ShipItem[]) {
+  return JSON.stringify([...new Set(items.filter(i => !i.is_addon).map(i => i.product_id))].sort());
+}
+
+function calendarDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(value);
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
+
+export function earliestShipDate(items: ShipItem[] = [], now = Date.now()) {
+  let first = kstDayKey(now);
+  for (const item of items) {
+    const date = item.expected_ship_date?.slice(0, 10);
+    if (!item.is_addon && date && date > first && calendarDay(date)) first = date;
+  }
+  return first;
+}
+
+export function shipDateError(value: string, min: string) {
+  if (!value) return "";
+  if (!calendarDay(value)) return "희망 출고일을 다시 선택해 주세요.";
+  return value < min ? `${min}부터 출고를 요청할 수 있어요.` : "";
+}
+
+export function shippingMemoWithDate(memo: string, date: string) {
+  return date ? [`[희망 출고일 ${date}]`, memo].filter(Boolean).join(" ") : memo;
+}

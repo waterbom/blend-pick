@@ -10,7 +10,7 @@ function setup(){
  global.window={location:{origin:'https://test.invalid'}};
  global.sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
  global.fetch=async(url,opts)=>{assert.equal(url,'/api/cart/resolve');return Response.json({items:JSON.parse(opts.body).items.map(i=>({...i,price:15000,extra_price:15000,availableOptions:[{id:'opt',name:'구성',value:'6팩',price:15000,stock:10}]}))});};
- const View=load('components/CartCheckoutClient.tsx',{'react':hookReact,'@/lib/use-meta-event':{useMetaEvent(){}},'next/navigation':{useRouter:()=>router},'@tosspayments/tosspayments-sdk':{loadTossPayments(){throw Error('Real payment blocked');}},'@/components/CheckoutItemEditor':Editor,'@/components/PhoneVerifyField':Verify,'@/components/PrivacyConsent':Consent,'@/components/AddressSearchButton':()=>null,'@/components/RollingWon':()=>null,'@/lib/use-shipping-quote':{useShippingQuote(items,zip,goods){quoteItems=items;return{ready:zip==='12345',quote:{goodsAmount:goods,totalAmount:goods+3000,shippingCost:3000,installationCost:0},error:'',refresh:async()=>{throw Error('No payment');}};}}}).default;
+ const View=load('components/CartCheckoutClient.tsx',{'react':hookReact,'@/lib/use-meta-event':{useMetaEvent(){}},'next/navigation':{useRouter:()=>router},'@tosspayments/tosspayments-sdk':{loadTossPayments(){return {payment:()=>({requestPayment:async()=>{}})};}},'@/components/CheckoutItemEditor':Editor,'@/components/PhoneVerifyField':Verify,'@/components/PrivacyConsent':Consent,'@/components/AddressSearchButton':()=>null,'@/components/RollingWon':()=>null,'@/lib/use-shipping-quote':{useShippingQuote(items,zip,goods){quoteItems=items;return{ready:zip==='12345',quote:{goodsAmount:goods,totalAmount:goods+3000,shippingCost:3000,installationCost:0},error:'',refresh:async()=>({goodsAmount:goods,totalAmount:goods+3000,shippingCost:3000,installationCost:0})};}}}).default;
  const render=()=>{cursor=0;effects.length=0;return View({clientKey:'not-real',phoneVerifyRequired:true});};
  const walk=(node,pred)=>{if(!node||typeof node!=='object')return null;if(pred(node))return node;for(const child of React.Children.toArray(node.props?.children)){const found=walk(child,pred);if(found)return found;}return null;};
  const text=n=>n==null?'':typeof n==='string'||typeof n==='number'?String(n):React.Children.toArray(n.props?.children).map(text).join('');
@@ -37,3 +37,41 @@ function addressFixture(fail=false){
 }
 test('address lookup embeds in the page and returns the full postcode including leading zero',async()=>{const f=addressFixture();try{await f.open();assert.equal(f.embedded(),true);f.options().oncomplete({zonecode:'01234',userSelectedType:'R',roadAddress:'검증 도로명 주소',jibunAddress:'지번'});assert.deepEqual(f.selected,[['01234','검증 도로명 주소']]);assert.equal(f.nodes(f.render()).some(n=>n.type==='section'),false);}finally{f.close();}});
 test('address provider load failure displays a retry action instead of silently doing nothing',async()=>{const f=addressFixture(true);try{await f.open();const t=f.render();assert.ok(f.nodes(t).some(n=>n.props?.role==='alert'));assert.match(f.text(t),/다시 시도/);}finally{f.close();}});
+
+const ship = load('lib/requested-ship-date.ts');
+test('ship date uses Korea time and respects the latest scheduled item', () => {
+ const now=Date.parse('2026-12-08T15:00:00Z');
+ assert.equal(ship.earliestShipDate([],now),'2026-12-09');
+ const items=[{expected_ship_date:'2026-12-12'},{expected_ship_date:'2026-12-10'},{is_addon:true,expected_ship_date:'2026-12-15'}];
+ const min=ship.earliestShipDate(items,now);
+ assert.equal(min,'2026-12-12');
+ for(const value of ['',min,'2027-01-01'])assert.equal(ship.shipDateError(value,min),'');
+ for(const value of ['2026-12-11','2027-02-29','invalid'])assert.ok(ship.shipDateError(value,min));
+ assert.equal(ship.shippingMemoWithDate('문 앞에 놔주세요',''),'문 앞에 놔주세요');
+ assert.equal(ship.shippingMemoWithDate('',min),'[희망 출고일 2026-12-12]');
+});
+
+test('checkout saves the requested date alongside a separate delivery note, only for matching products',async()=>{
+ const f=setup();
+ try{
+  await f.init();
+  const dateField=()=>f.walk(f.render(),n=>typeof n.props?.min==='string' && n.props?.onChange);
+  const change=(name,value)=>f.walk(f.render(),n=>n.props?.name===name).props.onChange({target:{name,value,type:'text'}});
+  change('customerName','검증자');
+  f.walk(f.render(),n=>n.type===f.Verify).props.onVerified();
+  f.walk(f.render(),n=>n.type===f.Consent).props.onChange(true);
+  f.walk(f.render(),n=>n.props?.options?.some?.(o=>o.value==='문 앞에 놔주세요')).props.onChange('문 앞에 놔주세요');
+  dateField().props.onChange('2099-12-12');
+  f.render(); f.effects[1]();
+  await f.pay(f.render()).props.onClick();
+  const order=JSON.parse(f.storage.get('cartCheckoutData'));
+  assert.equal(order.shippingMemo,'[희망 출고일 2099-12-12] 문 앞에 놔주세요');
+  await f.init();
+  assert.equal(dateField().props.value,'2099-12-12');
+  order.items[0].product_id='other-product';
+  f.storage.set('cartCheckoutData',JSON.stringify(order));
+  await f.init();
+  assert.equal(dateField().props.value,'');
+  assert.equal(f.walk(f.render(),n=>n.props?.name==='shippingMemo').props.value,'문 앞에 놔주세요');
+ }finally{f.close();}
+});
