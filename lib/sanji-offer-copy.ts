@@ -29,3 +29,8 @@ export function sanjiPriceBasis(price: number, options: {
   if (matches.length !== 1) return null;
   return optionText(matches[0].name, matches[0].value) || null;
 }
+
+// This campaign remains browsable while its operator holds the sale closed.
+export function padoPreviewHold(id:string,status:string){
+  return id==="279c7e60-8615-427d-8b3d-a0c93308697e" && status==="soldout";
+}

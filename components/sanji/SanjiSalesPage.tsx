@@ -4,7 +4,7 @@ import { SANJI_IMAGE_ASPECT_RATIO, SANJI_IMAGE_OBJECT_POSITION, SANJI_LARGE_IMAG
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { sanjiOfferName, sanjiPriceBasis, sanjiScopedOffer } from "@/lib/sanji-offer-copy";
+import { padoPreviewHold, sanjiOfferName, sanjiPriceBasis, sanjiScopedOffer } from "@/lib/sanji-offer-copy";
 import { useShipDates } from "@/components/ShipDatePicker";
 import type { ShipConfig } from "@/lib/ship-dates";
 import { expectedShipLabel } from "@/lib/checkout-draft";
@@ -35,6 +35,7 @@ const TINT = "#FFF1EA";
 
 export interface SanjiSalesProps {
   shipChoices?: ShipConfig;
+  previewChoices?: ShipConfig;
   product: SanjiProduct;
   images: string[];
   options: SanjiOption[];
@@ -91,7 +92,7 @@ function RecommendedBadge() {
   return <span className="sp-recommended-option">실속 구성</span>;
 }
 
-export default function SanjiSalesPage({ shipChoices=null, product, images, options, recommendedOptionId = null, reviews, stats, others, influencerId, linkCode, demo = false, kakaoUrl, linkBase }: SanjiSalesProps) {
+export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, product, images, options, recommendedOptionId = null, reviews, stats, others, influencerId, linkCode, demo = false, kakaoUrl, linkBase }: SanjiSalesProps) {
   const router = useRouter();
   useMetaEvent("ViewContent", product.id, commerceParams([{ id: product.id, quantity: 1, price: product.price }]), !demo);
   // 판매가 — 서버에서 검증한 채널별 상품·옵션 가격을 표시
@@ -119,8 +120,15 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
   const saleState: "upcoming" | "open" | "ended" =
     startMs && startMs > nowMs ? "upcoming" : endMs && endMs <= nowMs ? "ended" : "open";
   const soldout = demo || product.status !== "active" || product.stock === 0;
-  const preview = saleState === "upcoming" && !soldout;
-  const opening = preview && startMs ? openingTime(startMs) : "";
+  const held = !demo && saleState !== "ended" && padoPreviewHold(product.id,product.status);
+  const preview = held || (saleState === "upcoming" && !soldout);
+  const visibleChoices=shipChoices ?? (held ? previewChoices : null);
+  useEffect(()=>{
+    if(!held || visibleChoices) return;
+    const id=setInterval(()=>{if(document.visibilityState==="visible")router.refresh();},30000);
+    return ()=>clearInterval(id);
+  },[held,visibleChoices,router]);
+  const opening = saleState==="upcoming" && startMs ? openingTime(startMs) : "오픈 시간 미정";
   const discount =
     !scopedOffer && product.original_price && product.original_price > price
       ? Math.round((1 - price / product.original_price) * 100)
@@ -228,7 +236,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
     : price * qty;
   const totalCount = hasOptions ? lines.reduce((s, l) => s + l.qty, 0) : qty;
   const shipping = productShippingFee(product, Math.max(1, totalCount), itemsTotal);
-  const shippingDays = useShipDates(shipChoices,hasOptions
+  const shippingDays = useShipDates(visibleChoices,hasOptions
     ? lines.map(l=>({...l,label:optById(l.optionId)?.value})) : [{optionId:null,qty}],nowMs);
   const canBuy = shippingDays.ready && !demo && saleState === "open" && !soldout && (hasOptions ? lines.length > 0 : true);
   const [going, setGoing] = useState(false);
@@ -246,7 +254,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
     setCartBusy(true);
     try{
       const selections=hasOptions?lines.map(l=>({option_id:l.optionId,quantity:l.qty})):[{option_id:null,quantity:qty}];
-      const payloads=selections.map(i=>({product_id:product.id,...i,ship_date:shippingDays.get(i.option_id)}));
+      const payloads=selections.map(i=>({product_id:product.id,...i,ship_date:shipChoices ? shippingDays.get(i.option_id) : null}));
       const result=await submitCartItems(payloads,body=>fetch('/api/cart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
       trackCartAdded(payloads.slice(0,result.completed),product,options);
       if(result.unauthorized){addGuestItems('sanjipick',payloads.slice(result.completed).map(i=>{const o=options.find(o=>o.id===i.option_id);return {...product,...i,option_name:o?.name||null,option_value:o?.value||null,extra_price:o?.extra_price??null};}));trackCartAdded(payloads.slice(result.completed),product,options);}
@@ -261,7 +269,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
     setGoing(true);
     if (!hasOptions) {
       const p = new URLSearchParams({ quantity: String(qty) });
-      if (shippingDays.get(null)) p.set("shipDate",shippingDays.get(null)!);
+      if (shipChoices && shippingDays.get(null)) p.set("shipDate",shippingDays.get(null)!);
       if (influencerId) p.set("inf", influencerId);
       if (linkCode) p.set(LINK_PARAM, linkCode); // 결제 화면·승인 검증이 같은 코드로 링크가를 다시 계산
       router.push(`/products/${product.id}/checkout?${p}`);
@@ -287,7 +295,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
         price,
         ...base,
         option_id: o.id,
-        ship_date: shippingDays.get(o.id),
+        ship_date: shipChoices ? shippingDays.get(o.id) : null,
         option_name: o.name,
         option_value: o.value,
         extra_price: unitOf(o.extra_price), // 서버에서 확인한 비전시 옵션 단가 (결제 화면 표시용 — 승인 전 서버가 DB로 재계산)
@@ -302,8 +310,8 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
   // 미등록 예시 상품은 구매·선물 선택 창부터 닫는다.
   const ctaLabel =
     saleState === "ended" || product.status === "ended" ? "공구 마감"
-    : soldout ? "재고 마감"
     : preview ? "옵션 미리보기"
+    : soldout ? "재고 마감"
     : "구매하기";
 
   const socialPill =
@@ -312,7 +320,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
     : stats.sold >= 10 ? `누적 ${stats.sold.toLocaleString()}개 판매` : "";
 
   const origin = product.origin_country?.trim() || product.origin?.trim();
-  const shipDateLabel = shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date);
+  const shipDateLabel = visibleChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date);
   const feeNotes = [regionalShippingEnabled(product) && "지정 지역 추가 배송비는 주문서에서 확인", Number(product.installation_cost) > 0 && "설치비 별도"].filter(Boolean).join(" · ");
   const infoRows: [string, string][] = [
     ["판매처", product.brand || "산지픽"],
@@ -462,8 +470,8 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
           ))}
         </div>
         {images.length > 1 && <span className="sp-count" aria-hidden>{slide + 1} / {images.length}</span>}
-        {preview && <div className="sp-opening"><div>공동구매 오픈<time dateTime={product.sale_start_at!}>{opening}</time></div></div>}
-        {(soldout || saleState === "ended") && (
+        {preview && <div className="sp-opening"><div>공동구매 오픈<time dateTime={saleState==="upcoming" ? product.sale_start_at! : undefined}>{opening}</time></div></div>}
+        {!preview && (soldout || saleState === "ended") && (
           <div className="sp-closed-cover">
             {saleState === "ended" || product.status === "ended" ? "공구 마감" : "재고가 마감되었습니다"}
           </div>
@@ -477,10 +485,10 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
             : <><span>공동구매 진행 중</span><span className="t">{product.stock > 0 ? `${product.stock.toLocaleString()}개 남음` : "수확분 소진 시 마감"}</span></>}
         </div>
       )}
-      {saleState === "upcoming" && !soldout && (
+      {preview && (
         <div className="sp-deal soon"><span>오픈 예정</span><span className="t">{opening}</span></div>
       )}
-      {(saleState === "ended" || soldout) && <div className="sp-deal closed"><span>{ctaLabel}</span><span>다음 공구에서 만나요</span></div>}
+      {!preview && (saleState === "ended" || soldout) && <div className="sp-deal closed"><span>{ctaLabel}</span><span>다음 공구에서 만나요</span></div>}
 
       {/* 제목·가격 */}
       <div className="sp-head">
@@ -640,7 +648,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
         <div className="sp-btns">
           <a className="sp-home" href={linkBase || "/"} aria-label="산지픽 홈"><SanjiIcon name="home" size={24}/></a>
           <button className="sp-gift" disabled={saleState !== "open" || soldout} onClick={() => setSheet("gift")}>선물하기</button>
-          <button className="sp-buy" disabled={saleState === "ended" || soldout} onClick={() => setSheet("buy")}>{ctaLabel}</button>
+          <button className="sp-buy" disabled={!preview && (saleState === "ended" || soldout)} onClick={() => setSheet("buy")}>{ctaLabel}</button>
         </div>
       </div>
 
@@ -653,7 +661,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
             <div className="grip" />
             <h4>{preview ? "옵션 미리보기" : sheet === "gift" ? "선물하기" : "구매하기"}</h4>
             <p className="sp-sheet-product">{displayName}</p>
-            {preview && <p className="sp-note">{opening} 오픈 · 한국시간<br/>옵션과 수량{shipChoices ? ", 출고일" : ""}을 미리 선택해 보세요. 결제 전에는 재고가 확보되지 않아요.</p>}
+            {preview && <p className="sp-note">{opening}{saleState==="upcoming" ? " 오픈 · 한국시간" : ""}<br/>옵션과 수량{visibleChoices ? ", 출고일" : ""}을 미리 선택해 보세요. 결제 전에는 재고가 확보되지 않아요.</p>}
             {sheet === "gift" && <p className="sp-note">결제 단계에서 받는 분 이름·주소를 입력하면 그 주소로 바로 보내드려요.</p>}
             {hasOptions ? (
               <>
@@ -694,6 +702,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
               </div>
             )}
             {shippingDays.picker}
+            {held && !visibleChoices?.length && <p className="sp-note">출고 일정은 아직 등록되지 않았습니다.</p>}
             <div className="sp-total">
               <span>예상 {totalCount}개{shipping > 0 ? ` · 배송비 ${won(shipping)}` : " · 기본 배송비 무료"}{feeNotes && ` · ${feeNotes}`}</span>
               <b>{won(itemsTotal + shipping)}</b>

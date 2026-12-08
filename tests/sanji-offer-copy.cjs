@@ -59,6 +59,10 @@ test('detail and card show the option beside the literal price, avoid unverified
  assert.match(future,/<button class="sp-buy">옵션 미리보기<\/button>/);
  assert.match(future,/<button class="sp-gift" disabled=""/);
  assert.doesNotMatch(detail([target],{product:{...scheduled,status:'soldout'}}),/옵션 미리보기/);
+ const held=detail([target],{product:{...product,id:'279c7e60-8615-427d-8b3d-a0c93308697e',status:'soldout',sale_start_at:null,sale_end_at:null}});
+ assert.match(held,/<button class="sp-buy">옵션 미리보기/);
+ assert.match(held,/오픈 시간 미정/);
+ assert.doesNotMatch(held,/다음 공구에서 만나요|재고가 마감되었습니다/);
  const rendered=detail([target,high]);
  assert.match(rendered,/<h1 class="sp-title">연지홍게<\/h1>/);
  assert.match(rendered,/class="now">38,900원.*class="sp-price-basis">실속형\(수율70%내외\) 8~9마리 3kg 기준/);

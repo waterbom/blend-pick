@@ -1,3 +1,4 @@
+import {padoPreviewHold} from "@/lib/sanji-offer-copy";
 import { SANJI_SCOPED_OFFER_IDS, sanjiOfferName, sanjiPriceBasis } from "@/lib/sanji-offer-copy";
 import { storefrontSale } from "@/lib/storefront-sale";
 import shopPool from "@/lib/db-shop";
@@ -260,6 +261,7 @@ export async function loadSanjiSalesPage(productId: string, inf?: string, k?: st
     product: linked ? {...product, price: resolvedOptions.length ? Math.min(...resolvedOptions.map(o=>o.extra_price)) : secretUnitPrice(row,null,true)!} : {...product, link_price: null, link_start_at: null, link_end_at: null},
     images: [...(product.main_image ? [product.main_image] : []), ...images],
     options: resolvedOptions.map(({link_price: _privatePrice, ...o})=>o),
+    previewChoices: !row.ship_dates_enabled && padoPreviewHold(productId,row.status) ? await loadShipDates(shopPool,productId,true) : null,
     shipChoices,
     recommendedOptionId,
     reviews,

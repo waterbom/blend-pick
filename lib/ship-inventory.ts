@@ -5,12 +5,12 @@ import { isShipDay, type ShipConfig, type ShipState } from "@/lib/ship-dates";
 type DB = Pick<PoolClient, "query">;
 type Row = { date: string; optionId: string | null; capacity: number; cutoff: string; state: ShipState };
 
-export async function loadShipDates(db: DB, productId: string): Promise<ShipConfig> {
+export async function loadShipDates(db: DB, productId: string, previewOnly=false): Promise<ShipConfig> {
   const {rows} = await db.query(`SELECT p.ship_dates_enabled, s.option_id AS "optionId",
     to_char(s.ship_date,'YYYY-MM-DD') AS date, s.cutoff, s.capacity-s.allocated AS remaining, s.state
-    FROM products_shop p LEFT JOIN product_ship_slots s ON s.product_id=p.id AND p.ship_dates_enabled AND s.listed
-    WHERE p.id=$1 ORDER BY s.ship_date`, [productId]);
-  if (!rows[0]?.ship_dates_enabled) return null;
+    FROM products_shop p LEFT JOIN product_ship_slots s ON s.product_id=p.id AND (p.ship_dates_enabled OR $2::boolean) AND s.listed
+    WHERE p.id=$1 ORDER BY s.ship_date`, [productId,previewOnly]);
+  if (!previewOnly && !rows[0]?.ship_dates_enabled) return null;
   return rows.filter(r=>r.date).map(r=>({optionId:r.optionId,date:r.date,cutoff:new Date(r.cutoff).toISOString(),remaining:r.remaining,state:r.state}));
 }
 
