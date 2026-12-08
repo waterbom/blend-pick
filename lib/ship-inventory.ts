@@ -14,10 +14,12 @@ export async function loadShipDates(db: DB, productId: string): Promise<ShipConf
   return rows.filter(r=>r.date).map(r=>({optionId:r.optionId,date:r.date,cutoff:new Date(r.cutoff).toISOString(),remaining:r.remaining,state:r.state}));
 }
 
-export async function saveShipDates(db: DB, productId: string, enabled: boolean, rows: Row[], revision: number) {
+export async function saveShipDates(db: DB, productId: string, enabled: boolean, rows: Row[], revision: number, editDate?: string) {
   const fail = (msg: string): never => { throw new ApiError("INVALID_INPUT", msg, 400); };
   if (typeof enabled !== "boolean" || !Array.isArray(rows) || rows.length>2000 || !Number.isSafeInteger(revision))
     fail("출고일 설정을 확인해 주세요.");
+  if (editDate !== undefined && (!isShipDay(editDate) || !rows.length || rows.some(r=>r?.date!==editDate)))
+    fail("수정할 출고일과 적용 옵션을 확인해 주세요.");
   const saved = await db.query(`UPDATE products_shop SET ship_dates_enabled=$2,ship_dates_revision=ship_dates_revision+1
     WHERE id=$1 AND ship_dates_revision=$3 RETURNING id`,[productId,enabled,revision]);
   if (!saved.rows.length) throw new ApiError("STATE_CONFLICT","다른 관리자가 설정을 변경했습니다. 새로고침해 주세요.",409);
@@ -25,7 +27,12 @@ export async function saveShipDates(db: DB, productId: string, enabled: boolean,
   const allowed = new Set(opts.rows.length ? opts.rows.map(o=>o.id) : [null]);
   const keys = new Set<string>(), cutoffs = new Map<string,string>();
   if (enabled && !rows.length) fail("출고일과 적용 옵션을 등록해 주세요.");
-  await db.query("UPDATE product_ship_slots SET listed=false WHERE product_id=$1 AND listed", [productId]);
+  if (editDate !== undefined) {
+    const old = await db.query("UPDATE product_ship_slots SET listed=false WHERE product_id=$1 AND ship_date=$2 AND listed RETURNING id", [productId,editDate]);
+    if (!old.rows.length) throw new ApiError("STATE_CONFLICT","이 출고일이 더 이상 등록되어 있지 않습니다. 새로고침해 주세요.",409);
+  } else {
+    await db.query("UPDATE product_ship_slots SET listed=false WHERE product_id=$1 AND listed", [productId]);
+  }
   for (const r of rows) {
     if (!r || !allowed.has(r.optionId) || !isShipDay(r.date) || !Number.isSafeInteger(r.capacity) || r.capacity<0 || r.capacity>2147483647 ||
         !["selling","closed","soldout"].includes(r.state)) fail("적용 옵션과 수량, 출고일을 확인해 주세요.");

@@ -4,9 +4,8 @@ import Link from "next/link";
 import { shipLabel, type ShipState } from "@/lib/ship-dates";
 import { apiErrorMessage, readApiJson } from "@/lib/api-error-message";
 
-type Slot={optionId:string|null;capacity:number;allocated:number;state:ShipState};
-type Day={date:string;cutoff:string;slots:Slot[]};
-type Settings={name:string;enabled:boolean;revision:number;options:{id:string|null;name:string}[];rows:(Slot & {date:string;cutoff:string})[]};
+import ShipDayEdit, {type Slot, type Day} from "./ShipDayEdit";
+type Settings={name:string;enabled:boolean;revision:number;options:{id:string|null;name:string}[];reserved?:(Slot & {date:string})[];rows:(Slot & {date:string;cutoff:string})[]};
 
 export default function ShipDatesAdmin({productId}:{productId:string}) {
   const url=`/api/admin/products/${productId}/ship-dates`;
@@ -16,7 +15,10 @@ export default function ShipDatesAdmin({productId}:{productId:string}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [saved,setSaved]=useState(false);
+  const [bulk,setBulk]=useState(false);
+  const [editing,setEditing]=useState<string|null>(null);
   function apply(data:Settings) {
+    setBulk(!data.rows.length); setEditing(null);
     const grouped=new Map<string,Day>();
     for (const {date,cutoff,...slot} of data.rows) {
       const day=grouped.get(date)??{date,cutoff,slots:[] as Slot[]};
@@ -38,26 +40,57 @@ export default function ShipDatesAdmin({productId}:{productId:string}) {
   function update(i:number, patch:Partial<Day>) {
     setDays(prev=>prev.map((d,n)=>i===n?{...d,...patch}:d));setSaved(false);
   }
+  function startBulk(add:boolean) {
+    setBulk(true); setSaved(false); setError("");
+    if(add)setDays(prev=>[...prev,{date:"",cutoff:"",slots:options.length===1?[{optionId:options[0].id,capacity:0,allocated:0,state:"selling"}]:[]}]);
+  }
+  async function send(method:"PATCH"|"PUT",payload:object){
+    if (!product||busy) return;
+    setBusy(true);setSaved(false);setError("");
+    try {
+      const r=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,revision:product.revision})});
+      const data=await readApiJson(r);
+      if (!r.ok) throw Error(apiErrorMessage(data,"출고일 설정을 저장하지 못했습니다."));
+      apply(data);setSaved(true);
+    } catch(e){setError((e as Error).message);}
+    finally{setBusy(false);}
+  }
   async function save(){
     if (!product || busy) return;
     if (days.some(d=>!d.date||!d.cutoff||!d.slots.length) || new Set(days.map(d=>d.date)).size!==days.length) {
       setError("날짜별로 출고일, 주문 마감과 적용 옵션을 입력해 주세요. 같은 날짜는 한 번만 등록할 수 있어요.");return;
     }
-    setBusy(true); setSaved(false); setError("");
-    try {
-      const rows=days.flatMap(d=>d.slots.map(s=>({...s,date:d.date,cutoff:d.cutoff})));
-      const r=await fetch(url,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled,revision:product.revision,rows})});
-      const data=await readApiJson(r);
-      if (!r.ok) throw Error(apiErrorMessage(data,"출고일 설정을 저장하지 못했습니다."));
-      apply(data); setSaved(true);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    const rows=days.flatMap(d=>d.slots.map(s=>({...s,date:d.date,cutoff:d.cutoff})));
+    await send("PUT",{enabled,rows});
   }
   return <main className="ops-workspace max-w-4xl">
     <Link className="underline text-sm" href={`/admin/products/${productId}`}>← 상품 수정</Link>
     <h1 className="text-2xl font-bold mt-4">출고일 관리</h1>
     <p className="my-2">{product.name}</p>
-    <form onSubmit={e=>{e.preventDefault();void save();}}>
+    <Link className="text-sm underline" href={`/admin/products/${productId}?step=options`}>상품 옵션명·가격 수정</Link>
+    {!bulk && <section className="mt-5" aria-label="등록된 출고일">
+      <h2 className="text-lg font-bold">등록된 출고일</h2>
+      <p className="text-sm mt-1">필수 출고일 선택 {enabled?"사용 중":"꺼짐"} · 마감시간은 한국시간 기준입니다.</p>
+      {days.map(d=><article className="bg-white border rounded-lg p-4 my-3" key={d.date}>
+        <div className="flex flex-wrap gap-3 justify-between items-start">
+          <div className="min-w-0">
+            <h3 className="font-bold">{shipLabel(d.date)}</h3>
+            <p className="text-sm mt-1">주문 마감 <time dateTime={d.cutoff+"+09:00"}>{d.cutoff.replace("T"," ")}</time></p>
+          </div>
+          {editing!==d.date && <button type="button" className="ops-button" disabled={editing!==null} onClick={()=>{setEditing(d.date);setError("");setSaved(false);}}>시간·옵션 수정</button>}
+        </div>
+        {editing===d.date ? <ShipDayEdit day={d} options={options} reserved={(product.reserved??[]).filter(r=>r.date===d.date)} busy={busy}
+          onSave={(cutoff,slots)=>{void send("PATCH",{date:d.date,rows:slots.map(s=>({...s,date:d.date,cutoff}))});}}
+          onCancel={()=>{setEditing(null);setError("");}}/> :
+          <p className="text-sm mt-2 break-words">적용 옵션 · {d.slots.map(s=>options.find(o=>o.id===s.optionId)?.name??"판매 중지된 옵션").join(", ")}</p>}
+        {editing===d.date && error&&<p className="my-2 text-red-700" role="alert">{error}</p>}
+      </article>)}
+      <div className="flex flex-wrap gap-2 my-4">
+        <button type="button" className="ops-button" disabled={editing!==null} onClick={()=>startBulk(true)}>+ 출고일 추가</button>
+        <button type="button" className="ops-button" disabled={editing!==null} onClick={()=>startBulk(false)}>기능·전체 일정 편집</button>
+      </div>
+    </section>}
+    {bulk && <form onSubmit={e=>{e.preventDefault();void save();}}>
       <fieldset disabled={busy} className="min-w-0">
         <label className="flex items-center gap-2 py-3 text-base font-bold">
           <input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);setSaved(false);}}/>필수 출고일 선택 사용
@@ -94,12 +127,13 @@ export default function ShipDatesAdmin({productId}:{productId:string}) {
           {d.slots.some(s=>!options.some(o=>o.id===s.optionId)) && <button className="underline text-red-700" type="button" onClick={()=>update(i,{slots:d.slots.filter(s=>options.some(o=>o.id===s.optionId))})}>판매 중지·삭제된 옵션을 이 날짜에서 제외</button>}
         </section>)}
         <div className="flex gap-3 mt-5 flex-wrap">
-          <button type="button" className="ops-button" onClick={()=>{setDays([...days,{date:"",cutoff:"",slots:options.length===1?[{optionId:options[0].id,capacity:0,allocated:0,state:"selling"}]:[]}]);setSaved(false);}}>+ 출고일 추가</button>
+          <button type="button" className="ops-button" onClick={()=>startBulk(true)}>+ 출고일 추가</button>
           <button className="bg-green-900 text-white px-5 py-2 rounded font-bold" type="submit">{busy?"저장 중…":"출고일 설정 저장"}</button>
+          {product.rows.length>0 && <button className="ops-button" type="button" onClick={()=>{apply(product);setError("");setSaved(false);}}>편집 취소</button>}
         </div>
       </fieldset>
-      {error&&<p className="my-3 text-red-700" role="alert">{error}</p>}
+    </form>}
+      {bulk&&error&&<p className="my-3 text-red-700" role="alert">{error}</p>}
       {saved&&<p className="my-3 text-green-800" role="status">출고일 설정을 저장했습니다.</p>}
-    </form>
   </main>;
 }

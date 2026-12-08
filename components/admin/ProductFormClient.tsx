@@ -34,12 +34,13 @@ const SESSION_EXPIRED_MSG =
 interface Props {
   mode: "new" | "edit";
   productId?: string;
+  initialStep?: 0 | 1;
 }
 
-export default function ProductFormClient({ mode, productId }: Props) {
+export default function ProductFormClient({ mode, productId, initialStep=0 }: Props) {
   const router = useRouter();
   const currentSiteKey=useSiteKey();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState<number>(initialStep);
   const [manualStatus, setManualStatus] = useState("draft");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(mode === "edit");

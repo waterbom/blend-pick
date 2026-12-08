@@ -31,11 +31,14 @@ before(async()=>{
  await db.exec("CREATE TABLE cart(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,product_id uuid,option_id uuid,quantity integer,created_at timestamptz DEFAULT now());");
  for(const path of ['scripts/storefront-site.sql','scripts/admin-workflow.sql','ops/sql/buyer-convenience.sql'])await db.exec(fs.readFileSync(path,'utf8'));
 });
+async function seedProduct(category){
+ await query("INSERT INTO products_shop(id,name,category,price,status,stock,is_visible,shipping_type,shipping_cost) VALUES($1,'일정 테스트',$2,10000,'active',100,true,'free',0)",[pid,category]);
+ await query("INSERT INTO product_options(id,product_id,name,value,extra_price,stock,is_active) VALUES($1,$2,'포장','한 팩',10000,100,true)",[opt,pid]);
+}
 beforeEach(async()=>{
  site='sanjipick'; auth=true;
  await db.exec("TRUNCATE cart,guest_cart_imports,payment_attempts,product_ship_slots,products_shop,product_options,orders,order_items,refund_operations CASCADE");
- await query("INSERT INTO products_shop(id,name,category,price,status,stock,is_visible,shipping_type,shipping_cost) VALUES($1,'일정 테스트','산지픽',10000,'active',100,true,'free',0)",[pid]);
- await query("INSERT INTO product_options(id,product_id,name,value,extra_price,stock,is_active) VALUES($1,$2,'포장','한 팩',10000,100,true)",[opt,pid]);
+ await seedProduct("산지픽");
  global.fetch=async(url,opts)=>{
   if(String(url).endsWith('/cancel'))return Response.json({paymentKey:String(url).split('/').at(-2),totalAmount:JSON.parse(opts.body).cancelAmount,balanceAmount:0,status:'CANCELED'});
   assert.ok(String(url).endsWith('/confirm'));
@@ -153,4 +156,45 @@ test('date snapshot in customer history, guest lookup, admin list, dispatch batc
  verify(latest.snapshot[0].items,'expected_ship_date');
  const again=await dispatch.currentDispatchExport(site,[order.id],batch.snapshot);
  verify(again.snapshot[0].items,'expected_ship_date');
+});
+
+const editDay=(date,rows,revision=1)=>cfg.PATCH(req('/x','PATCH',{date,rows,revision}),ctx(1));
+for (const brand of ['sanjipick','blendpick']) test(brand+' edits one cutoff and its options without moving existing bookings',async()=>{
+ site=brand;
+ if(brand==='blendpick'){
+   await query("DELETE FROM product_options WHERE product_id=$1",[pid]);
+   await query("DELETE FROM products_shop WHERE id=$1",[pid]);
+   await seedProduct("생활");
+ }
+ const alt=id(3);
+ await query("INSERT INTO product_options(id,product_id,name,value,extra_price,stock,is_active) VALUES($1,$2,'포장','두 팩',10000,100,true)",[alt,pid]);
+ assert.equal((await configure([slot(),slot(day2)])).status,200);
+ assert.equal((await pay('before-edit',[line(day1,2)])).status,200);
+ const oldOrder=(await query("SELECT id,option_id,ship_date::text,ship_slot_id,quantity FROM order_items")).rows[0];
+ const otherBefore=(await query("SELECT id, option_id,capacity,allocated,state,cutoff,listed FROM product_ship_slots WHERE ship_date=$1",[day2])).rows;
+ const edited={...slot(),optionId:alt,capacity:4,cutoff:day1+'T09:15'};
+ const r=await editDay(day1,[edited]);assert.equal(r.status,200);const data=await r.json();
+ assert.equal(data.revision,2);assert.equal(data.enabled,true);
+ assert.deepEqual(data.rows.filter(s=>s.date===day1).map(s=>[s.optionId,s.cutoff]),[[alt,edited.cutoff]]);
+ assert.deepEqual(data.reserved.map(s=>[s.optionId,s.allocated]),[[opt,2]]);
+ const storefront=await load('lib/ship-inventory.ts',mocks).loadShipDates({query},pid);
+ assert.deepEqual(storefront.filter(s=>s.date===day1).map(s=>[s.optionId,s.cutoff]),[[alt,day1+'T00:15:00.000Z']]);
+ assert.equal((await pay('removed-option',[line(day1)])).status,400);
+ assert.equal((await pay('edited-option',[{...line(day1),option_id:alt}])).status,200);
+ assert.deepEqual((await query("SELECT id,option_id,ship_date::text,ship_slot_id,quantity FROM order_items WHERE id=$1",[oldOrder.id])).rows[0],oldOrder);
+ assert.equal((await editDay(day1,[{...slot(day1,1)}],2)).status,400);
+ assert.equal((await editDay(day1,[slot()],2)).status,200);assert.equal(await allocated(),2);
+ assert.deepEqual((await query("SELECT id, option_id,capacity,allocated,state,cutoff,listed FROM product_ship_slots WHERE ship_date=$1",[day2])).rows,otherBefore);
+});
+test('date edits are scoped, reject unsafe changes atomically and cannot turn sales on',async()=>{
+ await configure([slot(),slot(day2)],0,false);
+ auth=false;assert.equal((await editDay(day1,[slot()])).status,401);auth=true;
+ site='blendpick';assert.equal((await editDay(day1,[slot()])).status,404);site='sanjipick';
+ for(const [date,rows,revision,code] of [
+  [undefined,[slot()],1,400],[day1,[],1,400],[day1,[slot(day2)],1,400],[day1,[{...slot(),optionId:id(7)}],1,400],
+  [day1,[{...slot(),cutoff:day2+'T10:30'}],1,400],[day1,[slot()],0,409],['2099-12-11',[slot('2099-12-11')],1,409],
+ ])assert.equal((await editDay(date,rows,revision)).status,code);
+ const known=await (await cfg.GET(req(),ctx(1))).json();assert.equal(known.revision,1);assert.equal(known.rows.length,2);
+ const r=await cfg.PATCH(req('/x','PATCH',{date:day1,enabled:true,rows:[{...slot(),cutoff:day1+'T01:05'}],revision:1}),ctx(1));
+ assert.equal(r.status,200);assert.equal((await r.json()).enabled,false);
 });
