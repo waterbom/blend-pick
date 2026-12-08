@@ -20,7 +20,7 @@ export type QueueBucket = typeof QUEUE_BUCKETS[number]['key'];
 export type QueueStatus = typeof QUEUE_STATUSES[number]['key'];
 export type QueueOrder = {
   status: string; order_type: string; paid_at?: string | Date | null; test_payment?: boolean;
-  items?: { product_id?: string | null; product_name?: string; expected_ship_date?: string | null }[];
+  items?: { product_id?: string | null; product_name?: string; ship_date?: string | null }[];
 };
 export type QueueFilter = { status: QueueStatus; bucket: QueueBucket; at: string };
 export type QueueSummary = { at: string; total: number; rows: { status: QueueStatus; label: string; total: number; values: number[] }[] };
@@ -40,8 +40,8 @@ export function queueBucket(order: QueueOrder, at: string): QueueBucket | null {
   if (!Number.isFinite(now) || !Number.isFinite(paid) || paid > now) return 'unknown';
   const main = (order.items ?? []).filter(item => !(item.product_id == null && /^\[(추가|설치비)\]/.test(item.product_name ?? '')));
   if (order.status !== 'shipped' && main.length && main.every(item => {
-    const date = item.expected_ship_date?.slice(0, 10) ?? '';
-    return validInsightDate(date) && date > kstDateKey(now);
+    const date = item.ship_date?.slice(0, 10) ?? '';
+    return validInsightDate(date) && date >= kstDateKey(now);
   })) return 'planned';
   return ageBucket((now - paid) / 3600000);
 }
