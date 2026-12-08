@@ -57,8 +57,16 @@ export default function GuidePage() {
             <p className="text-xs text-gray-400 mt-2">산간벽지나 도서지방은 별도의 추가금액이 발생할 수 있습니다. 결제 확인 후 배송되며, 상품 종류에 따라 일부 지연될 수 있습니다.</p>
           </section>
 
-          <section>
+          <section id="returns" className="scroll-mt-24">
             <h2 className="font-semibold text-gray-900 text-base mb-3">교환·반품 안내</h2>
+            <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <p className="font-semibold text-gray-900">파손·누락·오배송 또는 품질 이상이 있나요?</p>
+              <p className="mt-1">주문번호와 문제가 있는 상품을 확인한 뒤 고객센터에 연락해 주세요. 사진을 보낼 수 있다면 상품과 포장 상태가 보이게 찍어두면 확인에 도움이 돼요. 고객센터 안내를 받기 전에는 임의로 반송하지 마세요.</p>
+              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+                <a href="/orders/lookup" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">주문·배송 조회</a>
+                <a href="mailto:blendpick@blendpunch.com" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">고객센터 이메일</a>
+              </div>
+            </div>
             <div className="mb-3">
               <p className="font-medium text-gray-800 mb-1">교환·반품 주소</p>
               <p className="text-gray-600">경기도 안양시 만안구 병목안로 15</p>

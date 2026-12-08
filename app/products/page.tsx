@@ -8,6 +8,8 @@ import ProductCarousel from "@/components/ProductCarousel";
 import { SITES } from "@/lib/sites";
 import { BLEND_CATALOG_SQL, BLEND_CLOSED_SQL, VISIBLE_SQL } from "@/lib/sale-window";
 import styles from "./catalog.module.css";
+import { shippingLabel, type ShippingRule } from "@/lib/shipping";
+import { splitHomeProducts } from "@/lib/blend-home";
 
 export async function generateMetadata({searchParams}:{searchParams:Promise<{category?:string|string[]}>}) {
   const raw=(await searchParams).category;
@@ -43,7 +45,7 @@ const SERIF = "'Noto Serif KR', serif";
 const MONO = "'IBM Plex Mono', ui-monospace, monospace";
 const KAKAO_CHANNEL_URL = process.env.NEXT_PUBLIC_KAKAO_CHANNEL_URL || "http://pf.kakao.com/_VyING/chat";
 
-interface Product {
+interface Product extends ShippingRule {
   id: string;
   name: string;
   brand: string;
@@ -53,8 +55,6 @@ interface Product {
   stock: number;
   status: string;
   main_image: string | null;
-  shipping_type: string;
-  shipping_cost: number;
   sale_closed: boolean;
 }
 
@@ -67,7 +67,8 @@ async function getProducts(category?: string) {
     where += ` AND category = $2`;
   }
   const result = await shopPool.query(
-    `SELECT id, name, brand, category, price, original_price, stock, status, main_image, shipping_type, shipping_cost,
+    `SELECT id, name, brand, category, price, original_price, stock, status, main_image, shipping_type, shipping_cost, free_shipping_threshold, per_unit_shipping_cost,
+            island_shipping_cost, remote_zipcodes, installation_cost,
             COALESCE((${BLEND_CLOSED_SQL}), false) AS sale_closed
      FROM products_shop ${where}
      ORDER BY sale_closed ASC, (status = 'soldout' OR stock = 0) ASC, created_at DESC`,
@@ -100,10 +101,10 @@ async function getUpcoming(category?: string): Promise<UpcomingProduct[]> {
     if (category) params.push(category);
     const result = await shopPool.query(`
       SELECT id, name, brand, main_image AS image,
-             to_char(sale_start_at AT TIME ZONE 'Asia/Seoul', 'FMMM. FMDD') AS open_label
+             to_char(sale_start_at AT TIME ZONE 'Asia/Seoul', 'FMMM월 FMDD일 HH24:MI') AS open_label
       FROM products_shop
       WHERE status = 'active' AND ${VISIBLE_SQL} AND sale_start_at > NOW()
-        AND (sale_end_at IS NULL OR sale_end_at >= NOW())
+        AND stock <> 0 AND (sale_end_at IS NULL OR sale_end_at > sale_start_at)
         AND category <> ALL($1::text[])${categoryFilter}
       ORDER BY sale_start_at ASC
     `, params);
@@ -145,10 +146,119 @@ export default async function ShopPage({
   ]);
 
   // 상품 4개 이상이면 컴팩트 4열, 적으면 대형 에디토리얼 2열 (핸드오프 권장)
-  const compact = products.length >= 4;
-  const onSale = products.filter((product) => !product.sale_closed && product.status === "active" && product.stock !== 0);
+  const { current: onSale, past } = splitHomeProducts(products);
   const closedCount = products.filter((product) => product.sale_closed).length;
   const soldOutCount = products.length - onSale.length - closedCount;
+
+  function productGrid(items: Product[]) {
+    const compact = items.length >= 4;
+    return (
+      <div
+            className={`grid ${compact ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 lg:grid-cols-2"}`}
+            style={{ marginTop: "-1px" }}
+          >
+            {items.map((p) => {
+              const discount = p.original_price && p.original_price > p.price
+                ? Math.round((1 - p.price / p.original_price) * 100)
+                : null;
+              const soldOut = p.stock === 0 || p.status === "soldout";
+              const closed = p.sale_closed;
+              const unavailable = soldOut || closed;
+              const imgH = compact ? "h-[180px] lg:h-[220px]" : "h-[240px] lg:h-[380px]";
+
+              const cardInner = (
+                <>
+                  {/* 이미지 */}
+                  <div className={`relative overflow-hidden ${imgH}`} style={{ background: closed ? "#fff3f2" : C.surfaceSoft }}>
+                    <div className={closed ? styles.closedImage : undefined} style={soldOut && !closed ? { filter: "grayscale(.55)", opacity: 0.75, height: "100%" } : { height: "100%" }}>
+                      <FallbackImg src={p.main_image} alt={p.name} className="w-full h-full object-contain" />
+                    </div>
+                    {closed && <span className={styles.closedBadge}>공구 마감</span>}
+                    {soldOut && !closed && (
+                      <div className="absolute inset-0 flex items-center justify-center" style={{ background: "rgba(28,36,24,.28)" }}>
+                        <span className="px-5 lg:px-[26px] py-2 lg:py-2.5 text-[12px] lg:text-[13px] font-bold"
+                          style={{ background: C.green900, color: "#FDFCF9", letterSpacing: ".24em" }}>
+                          품 절
+                        </span>
+                      </div>
+                    )}
+                    {discount != null && !unavailable && (
+                      <span className="absolute top-0 left-0 px-3 lg:px-3.5 py-1.5 lg:py-2 text-[12px] lg:text-[13px]"
+                        style={{ fontFamily: MONO, fontWeight: 600, background: soldOut ? C.muted3 : C.green800, color: "#fff" }}>
+                        -{discount}%
+                      </span>
+                    )}
+                    {topSellers.indexOf(p.id) >= 0 && !soldOut && !closed && (
+                      <span className="absolute top-0 right-0 flex items-center gap-2 px-3 lg:px-3.5 py-1.5 lg:py-2 text-[11px] lg:text-[12px]"
+                        style={{
+                          fontFamily: MONO, fontWeight: 600, letterSpacing: ".18em",
+                          background: "linear-gradient(135deg, #FF6B2C 0%, #E23A2E 55%, #C4452C 100%)",
+                          color: "#FFF7EF",
+                          borderBottom: "2px solid #FFB03A",
+                        }}>
+                        {/* 지금 팔리는 중 느낌의 라이브 펄스 닷 */}
+                        <span className="relative flex w-1.5 h-1.5">
+                          <span className="absolute inline-flex h-full w-full rounded-full opacity-80 animate-ping" style={{ background: "#FFD54D" }} />
+                          <span className="relative inline-flex rounded-full w-1.5 h-1.5" style={{ background: "#FFE9B8" }} />
+                        </span>
+                        BEST 0{topSellers.indexOf(p.id) + 1}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* 정보 */}
+                  <div className={`flex flex-col gap-1.5 lg:gap-2 flex-1 ${compact ? "p-3.5 lg:p-4" : "p-5 lg:py-6 lg:px-7"}`}>
+                    <div className="text-[10px] lg:text-[11px]" style={{ letterSpacing: ".14em", color: C.sage }}>{p.brand}</div>
+                    <div className={`${compact ? "text-[13px]" : "text-[14.5px] lg:text-[16px]"} font-semibold leading-[1.5] line-clamp-2`}
+                      style={{ color: closed ? "#693f40" : soldOut ? C.soldText : C.green900 }}>
+                      {p.name}
+                    </div>
+                    {unavailable && <span className="text-xs" style={{ color: C.muted }}>참고 가격</span>}
+                    <div className="flex flex-wrap items-baseline gap-2 lg:gap-2.5 mt-0.5 tnum">
+                      <span className={`${compact ? "text-[16px]" : "text-[19px] lg:text-[22px]"} font-bold`}
+                        style={{ color: closed ? "#856563" : soldOut ? C.muted3 : C.green900 }}>
+                        {p.price.toLocaleString()}원
+                      </span>
+                      {p.original_price && p.original_price > p.price && !unavailable && (
+                        <span className="text-[12px] lg:text-[13.5px] line-through" style={{ color: C.strike }}>
+                          {p.original_price.toLocaleString()}원
+                        </span>
+                      )}
+                    </div>
+                    {!unavailable && <div className="text-[11px] lg:text-[12px]"
+                      style={p.shipping_type === "free" ? { color: C.green700, fontWeight: 600 } : { color: C.muted3 }}>
+                      {shippingLabel(p)}
+                    </div>}
+                    <div className={compact ? "mt-auto pt-2.5" : "mt-auto pt-3 lg:pt-4"}>
+                      {closed ? (
+                        <span className={styles.closedNotice}>공구 마감 · 구매 불가</span>
+                      ) : soldOut ? (
+                        <span className={styles.closedNotice}>현재 품절 · 상품 정보 보기</span>
+                      ) : (
+                        <span className={`inline-block font-bold text-white ${compact ? "px-4 py-2 text-[12px]" : "px-6 lg:px-7 py-2.5 lg:py-3 text-[13px]"}`}
+                          style={{ background: C.green800 }}>
+                          구매하기 →
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              );
+
+              // 카드 전체가 상세 페이지 링크 (품절 상품도 상세에서 확인 가능)
+              return (
+                <Link key={p.id} href={`/products/${p.id}`}
+                  className={`flex flex-col transition-colors duration-150 ${closed ? styles.closedProduct : "bg-white hover:bg-[#FDFCF9]"}`}
+                  // 카드마다 자기 테두리를 그림 — 인접 카드끼리 겹쳐 1px 선이 되고,
+                  // 마지막 줄이 덜 차도 빈 칸에 그리드 선이 안 생긴다 (필러 불필요)
+                  style={{ outline: `1px solid ${closed ? "#edcac7" : C.hairline}`, outlineOffset: "-0.5px" }}>
+                  {cardInner}
+                </Link>
+              );
+            })}
+          </div>
+    );
+  }
 
   return (
     <main className="min-h-screen" style={{ background: "var(--background)", color: C.green900 }}>
@@ -214,119 +324,14 @@ export default async function ShopPage({
       </div>
 
       <div className="max-w-[1240px] mx-auto px-5 lg:px-12">
-        {/* ── 상품 그리드 ── */}
-        {products.length === 0 ? (
-          <div className="text-center py-28 text-sm" style={{ color: C.muted3 }}>
-            등록된 상품이 없습니다.
-          </div>
-        ) : (
-          <div
-            className={`grid ${compact ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 lg:grid-cols-2"}`}
-            style={{ marginTop: "-1px" }}
-          >
-            {products.map((p) => {
-              const discount = p.original_price && p.original_price > p.price
-                ? Math.round((1 - p.price / p.original_price) * 100)
-                : null;
-              const soldOut = p.stock === 0 || p.status === "soldout";
-              const closed = p.sale_closed;
-              const imgH = compact ? "h-[180px] lg:h-[220px]" : "h-[240px] lg:h-[380px]";
-
-              const cardInner = (
-                <>
-                  {/* 이미지 */}
-                  <div className={`relative overflow-hidden ${imgH}`} style={{ background: closed ? "#fff3f2" : C.surfaceSoft }}>
-                    <div className={closed ? styles.closedImage : undefined} style={soldOut && !closed ? { filter: "grayscale(.55)", opacity: 0.75, height: "100%" } : { height: "100%" }}>
-                      <FallbackImg src={p.main_image} alt={p.name} className="w-full h-full object-contain" />
-                    </div>
-                    {closed && <span className={styles.closedBadge}>공구 마감</span>}
-                    {soldOut && !closed && (
-                      <div className="absolute inset-0 flex items-center justify-center" style={{ background: "rgba(28,36,24,.28)" }}>
-                        <span className="px-5 lg:px-[26px] py-2 lg:py-2.5 text-[12px] lg:text-[13px] font-bold"
-                          style={{ background: C.green900, color: "#FDFCF9", letterSpacing: ".24em" }}>
-                          품 절
-                        </span>
-                      </div>
-                    )}
-                    {discount != null && !closed && (
-                      <span className="absolute top-0 left-0 px-3 lg:px-3.5 py-1.5 lg:py-2 text-[12px] lg:text-[13px]"
-                        style={{ fontFamily: MONO, fontWeight: 600, background: soldOut ? C.muted3 : C.green800, color: "#fff" }}>
-                        -{discount}%
-                      </span>
-                    )}
-                    {topSellers.indexOf(p.id) >= 0 && !soldOut && !closed && (
-                      <span className="absolute top-0 right-0 flex items-center gap-2 px-3 lg:px-3.5 py-1.5 lg:py-2 text-[11px] lg:text-[12px]"
-                        style={{
-                          fontFamily: MONO, fontWeight: 600, letterSpacing: ".18em",
-                          background: "linear-gradient(135deg, #FF6B2C 0%, #E23A2E 55%, #C4452C 100%)",
-                          color: "#FFF7EF",
-                          borderBottom: "2px solid #FFB03A",
-                        }}>
-                        {/* 지금 팔리는 중 느낌의 라이브 펄스 닷 */}
-                        <span className="relative flex w-1.5 h-1.5">
-                          <span className="absolute inline-flex h-full w-full rounded-full opacity-80 animate-ping" style={{ background: "#FFD54D" }} />
-                          <span className="relative inline-flex rounded-full w-1.5 h-1.5" style={{ background: "#FFE9B8" }} />
-                        </span>
-                        BEST 0{topSellers.indexOf(p.id) + 1}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* 정보 */}
-                  <div className={`flex flex-col gap-1.5 lg:gap-2 flex-1 ${compact ? "p-3.5 lg:p-4" : "p-5 lg:py-6 lg:px-7"}`}>
-                    <div className="text-[10px] lg:text-[11px]" style={{ letterSpacing: ".14em", color: C.sage }}>{p.brand}</div>
-                    <div className={`${compact ? "text-[13px]" : "text-[14.5px] lg:text-[16px]"} font-semibold leading-[1.5] line-clamp-2`}
-                      style={{ color: closed ? "#693f40" : soldOut ? C.soldText : C.green900 }}>
-                      {p.name}
-                    </div>
-                    <div className="flex items-baseline gap-2 lg:gap-2.5 mt-0.5 tnum">
-                      <span className={`${compact ? "text-[16px]" : "text-[19px] lg:text-[22px]"} font-bold`}
-                        style={{ color: closed ? "#856563" : soldOut ? C.muted3 : C.green900 }}>
-                        {p.price.toLocaleString()}원
-                      </span>
-                      {p.original_price && p.original_price > p.price && !closed && (
-                        <span className="text-[12px] lg:text-[13.5px] line-through" style={{ color: C.strike }}>
-                          {p.original_price.toLocaleString()}원
-                        </span>
-                      )}
-                    </div>
-                    {!closed && <div className="text-[11px] lg:text-[12px]"
-                      style={p.shipping_type === "free" ? { color: C.green700, fontWeight: 600 } : { color: C.muted3 }}>
-                      {p.shipping_type === "free" ? "무료배송" : `배송비 ${p.shipping_cost.toLocaleString()}원`}
-                    </div>}
-                    <div className={compact ? "mt-auto pt-2.5" : "mt-auto pt-3 lg:pt-4"}>
-                      {closed ? (
-                        <span className={styles.closedNotice}>공구 마감 · 구매 불가</span>
-                      ) : soldOut ? (
-                        // 재입고 알림 기능 준비 전 — 비활성 표시만
-                        <span className={`inline-block font-semibold ${compact ? "px-4 py-2 text-[12px]" : "px-6 lg:px-7 py-2.5 lg:py-3 text-[13px]"}`}
-                          style={{ border: `1px solid ${C.hairline}`, color: C.muted3, cursor: "default" }}>
-                          재입고 알림 (준비 중)
-                        </span>
-                      ) : (
-                        <span className={`inline-block font-bold text-white ${compact ? "px-4 py-2 text-[12px]" : "px-6 lg:px-7 py-2.5 lg:py-3 text-[13px]"}`}
-                          style={{ background: C.green800 }}>
-                          구매하기 →
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </>
-              );
-
-              // 카드 전체가 상세 페이지 링크 (품절 상품도 상세에서 확인 가능)
-              return (
-                <Link key={p.id} href={`/products/${p.id}`}
-                  className={`flex flex-col transition-colors duration-150 ${closed ? styles.closedProduct : "bg-white hover:bg-[#FDFCF9]"}`}
-                  // 카드마다 자기 테두리를 그림 — 인접 카드끼리 겹쳐 1px 선이 되고,
-                  // 마지막 줄이 덜 차도 빈 칸에 그리드 선이 안 생긴다 (필러 불필요)
-                  style={{ outline: `1px solid ${closed ? "#edcac7" : C.hairline}`, outlineOffset: "-0.5px" }}>
-                  {cardInner}
-                </Link>
-              );
-            })}
-          </div>
-        )}
+        <section className="py-5 lg:py-7" aria-labelledby="current-deals-title">
+          <h2 id="current-deals-title" className="mb-4 text-xl font-semibold" style={{ fontFamily: SERIF }}>지금 구매 가능한 공구</h2>
+          {onSale.length > 0 ? productGrid(onSale) : <div className="rounded-xl border bg-white p-5 lg:p-7" style={{ borderColor: C.hairline }}>
+            <p className="m-0 font-semibold">지금 구매할 수 있는 공구가 없어요.</p>
+            <p className="mt-2 mb-0 text-sm" style={{ color: C.muted2 }}>{upcoming.length ? "아래의 오픈 예정 공구에서 일정을 확인해 보세요." : "지난 공구를 둘러보거나 산지픽에서 먹거리 공구를 확인해 보세요."}</p>
+            {!upcoming.length && <a className="mt-3 inline-block font-semibold underline underline-offset-4" href={`https://${SITES.sanjipick.host}/`}>산지픽 공구 보기 ↗</a>}
+          </div>}
+        </section>
 
         {/* ── 곧 오픈하는 공구 (UPCOMING) — 예정 상품이 없으면 섹션 자체를 숨김 ── */}
         {upcoming.length > 0 && (
@@ -342,12 +347,12 @@ export default async function ShopPage({
               </h2>
             </div>
             <div className="text-[12px] lg:text-[13px]" style={{ color: C.muted }}>
-              오픈 알림은{" "}
+              공구 문의는{" "}
               <a href={KAKAO_CHANNEL_URL} target="_blank" rel="noopener noreferrer"
                 style={{ color: C.green700, textDecoration: "underline", textUnderlineOffset: 2 }}>
                 카카오톡 채널
               </a>
-              에서 받아보세요
+              에서 확인해 주세요
             </div>
           </div>
           {/* 실제 오픈 예정 상품만 — 남는 칸은 카드별 아웃라인이라 빈 칸이 안 생김 (상품 그리드와 동일 방식) */}
@@ -361,7 +366,7 @@ export default async function ShopPage({
                 </div>
                 <div>
                   <div className="text-[10px] lg:text-[11px] mb-1" style={{ fontFamily: MONO, letterSpacing: ".14em", color: C.green700, fontWeight: 600 }}>
-                    {u.open_label} 오픈
+                    {u.open_label} 오픈 · 한국시간
                   </div>
                   <div className="text-[12.5px] lg:text-[13px] font-semibold line-clamp-2" style={{ color: C.green900 }}>
                     {u.name}
@@ -372,6 +377,12 @@ export default async function ShopPage({
           </div>
         </div>
         )}
+
+        {past.length > 0 && <section id="past-deals" className="scroll-mt-24 py-5 lg:py-7" aria-labelledby="past-deals-title">
+          <h2 id="past-deals-title" className="mb-1 text-xl font-semibold" style={{ fontFamily: SERIF }}>지난 공구와 품절 상품</h2>
+          <p className="mb-4 text-sm" style={{ color: C.muted2 }}>현재 구매할 수 없으며 상품 정보만 확인할 수 있어요.</p>
+          {productGrid(past)}
+        </section>}
 
       </div>
     </main>

@@ -14,10 +14,11 @@ import { commerceParams, trackCartAdded } from "@/lib/analytics";
 import { useMetaEvent } from "@/lib/use-meta-event";
 import { optionText } from "@/lib/buyer-flow";
 import { LINK_PARAM } from "@/lib/secret-link";
-import { productShippingFee, shippingLabel } from "@/lib/shipping";
+import { productShippingFee, regionalShippingEnabled, shippingLabel } from "@/lib/shipping";
 import type { SanjiCard, SanjiOption, SanjiProduct, SanjiReview, SanjiStats } from "@/lib/sanji-data";
 import SanjiIcon from "@/components/sanji/SanjiIcon";
 import SanjiProductCard from "@/components/sanji/SanjiProductCard";
+import ShoppingHelpLinks from "@/components/ShoppingHelpLinks";
 import SanjiProductStyles from "@/components/sanji/SanjiProductStyles";
 
 // 모바일 장보기 화면: 사진 → 상품·가격·배송 → 구성 안내 → 설명/정보/후기.
@@ -310,11 +311,14 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
     : stats.buyers >= 10 ? `${stats.buyers.toLocaleString()}명이 받아보셨어요`
     : stats.sold >= 10 ? `누적 ${stats.sold.toLocaleString()}개 판매` : "";
 
+  const origin = product.origin_country?.trim() || product.origin?.trim();
+  const shipDateLabel = shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date);
+  const feeNotes = [regionalShippingEnabled(product) && "지정 지역 추가 배송비는 주문서에서 확인", Number(product.installation_cost) > 0 && "설치비 별도"].filter(Boolean).join(" · ");
   const infoRows: [string, string][] = [
     ["판매처", product.brand || "산지픽"],
-    ...(product.origin ? [["원산지", product.origin] as [string, string]] : []),
+    ...(origin ? [["원산지", origin] as [string, string]] : []),
     ["배송", shippingLabel(product)],
-    ["출고", shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date)],
+    ["출고", shipDateLabel],
     ...(endMs != null && Number.isFinite(endMs) ? [["판매기간", `${linkCode ? formatLinkClose(endMs) + " (한국시간)" : fmtDate(new Date(endMs).toISOString())} 까지`] as [string, string]] : []),
     ["운영", "블랜드펀치 (BLEND PUNCH)"],
     ["문의", "카카오톡 채널 산지픽"],
@@ -506,8 +510,8 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
         )}
         <div className="sp-infobox">
           <span className="k">배송</span><span>{shippingLabel(product)} · 산지 직송</span>
-          <span className="k">출고</span><span>{shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date)}</span>
-          {product.origin && <><span className="k">원산지</span><span>{product.origin}</span></>}
+          <span className="k">출고</span><span>{shipDateLabel}{shipDateLabel === "출고 일정 확인 중" && <> · <a href="#sanji-shopping-help" className="underline underline-offset-2">문의 방법</a></>}</span>
+          {origin && <><span className="k">원산지</span><span>{origin}</span></>}
         </div>
       </div>
 
@@ -523,6 +527,8 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
         </section>
         <div className="sp-band" />
       </>}
+
+      <div id="sanji-shopping-help" className="scroll-mt-24 px-4"><ShoppingHelpLinks food /></div>
 
       {/* 탭 */}
       <div className="sp-tabs">
@@ -689,7 +695,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
             )}
             {shippingDays.picker}
             <div className="sp-total">
-              <span>예상 {totalCount}개 · 지역 추가비·설치비 별도{shipping > 0 ? ` · 배송비 ${won(shipping)}` : " · 무료배송"}</span>
+              <span>예상 {totalCount}개{shipping > 0 ? ` · 배송비 ${won(shipping)}` : " · 기본 배송비 무료"}{feeNotes && ` · ${feeNotes}`}</span>
               <b>{won(itemsTotal + shipping)}</b>
             </div>
             {!preview && !linkCode && <button type="button" className="sp-cart" disabled={!canBuy||cartBusy} onClick={addToCart}>{cartBusy?'담는 중…':'장바구니에 담기'}</button>}

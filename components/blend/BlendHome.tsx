@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import FallbackImg from "@/components/FallbackImg";
-import type { HomeProduct, HomeUpcoming } from "@/lib/blend-home";
+import { splitHomeProducts, type HomeProduct, type HomeUpcoming } from "@/lib/blend-home";
 import styles from "./BlendHome.module.css";
 import { UTOP_CLOSED } from "@/lib/hotel";
 import { SITES } from "@/lib/sites";
@@ -105,20 +105,22 @@ function ProductCard({ product: p, rank }: { product: HomeProduct; rank: number 
   const discount = p.original_price && p.original_price > p.price ? Math.round((1 - p.price / p.original_price) * 100) : null;
   const closed = p.sale_closed || p.status === "ended";
   const soldOut = p.stock === 0 || p.status === "soldout";
+  const unavailable = closed || soldOut;
   return <Link href={`/products/${p.id}`} className={`${styles.productCard} ${closed ? styles.closedCard : ""}`} data-sale-state={closed ? "ended" : soldOut ? "soldout" : "open"}>
     <div className={styles.productImage}><FallbackImg src={p.main_image} alt={p.name} className={styles.containImage} />{(closed || soldOut) && <span className={`${styles.soldOut} ${closed ? styles.closedOverlay : ""}`}>{closed ? "공구 마감" : "품절"}</span>}</div>
     <div className={styles.productInfo}>
       <div className={styles.tags}><span className={closed ? styles.closedTag : soldOut ? styles.soldOutTag : styles.greenTag}>{closed ? "공구 마감" : soldOut ? "품절" : rank >= 0 ? `BEST ${rank + 1}` : "진행 중"}</span>{p.category && <span className={styles.softTag}>{p.category}</span>}</div>
       {p.brand && <small>{p.brand}</small>}<h3>{p.name}</h3>
-      <div className={styles.price}>{!closed && discount != null && <b>{discount}%</b>}<strong>{p.price.toLocaleString("ko-KR")}<span>원</span></strong>{!closed && discount != null && <del>{p.original_price!.toLocaleString("ko-KR")}원</del>}</div>
-      {closed ? <p className={styles.closedNotice}>판매 종료 · 구매 불가</p> : <p className={styles.shipping}><Icon name="box" size={14} />{p.shipping_type === "free" ? "무료배송" : p.shipping_type === "conditional_free" ? "조건부 무료배송 · 상세 확인" : p.shipping_type === "per_unit" ? "수량별 배송비 · 상세 확인" : `배송비 ${p.shipping_cost.toLocaleString("ko-KR")}원`}</p>}
+      <div className={styles.price}>{unavailable && <span>참고 가격</span>}{!unavailable && discount != null && <b>{discount}%</b>}<strong>{p.price.toLocaleString("ko-KR")}<span>원</span></strong>{!unavailable && discount != null && <del>{p.original_price!.toLocaleString("ko-KR")}원</del>}</div>
+      {unavailable ? <p className={styles.closedNotice}>{closed ? "판매 종료 · 구매 불가" : "현재 품절 · 상품 정보 보기"}</p> : <p className={styles.shipping}><Icon name="box" size={14} />{p.shipping_label}</p>}
     </div>
     <span className={styles.cardArrow}><Icon name="arrow" size={18} /></span>
   </Link>;
 }
 
 export default function BlendHome({ products, upcoming, categories, topSellerIds, catalogUnavailable }: { products: HomeProduct[]; upcoming: HomeUpcoming[]; categories: string[]; topSellerIds: string[]; catalogUnavailable: boolean }) {
-  const heroProduct = products.find(p => p.main_image && p.stock !== 0 && p.status === "active" && !p.sale_closed);
+  const { current, past } = splitHomeProducts(products);
+  const heroProduct = current.find(p => p.main_image);
   return <div className={styles.home}>
     <div className={styles.announcement}><span>일상부터 여행까지,</span> 공구의 새로운 발견 <Icon name="spark" size={13} /></div>
     <div className={styles.container}>
@@ -141,9 +143,11 @@ export default function BlendHome({ products, upcoming, categories, topSellerIds
       </nav>
       {categories.length > 0 && <nav className={styles.categoryChips} aria-label="상품 세부 카테고리"><Link href="/products">전체 상품</Link>{categories.map(category => <Link key={category} href={`/products?category=${encodeURIComponent(category)}`}>{category}</Link>)}</nav>}
 
-      <Rail id="shopping-picks" eyebrow="EVERYDAY PICKS" title="일상을 바꾸는 공구" description="진행 중인 공구부터 마감된 공구까지, 한눈에 살펴보세요." icon="bag" href="/products" count={products.length}>
-        {products.length ? products.map(p => <ProductCard key={p.id} product={p} rank={topSellerIds.indexOf(p.id)} />) : <div className={styles.emptyCatalog} role="status"><span className={styles.emptyIcon}><Icon name="bag" size={30} /></span><div><h3>{catalogUnavailable ? "상품을 잠시 불러오지 못했어요" : "다음 발견을 준비하고 있어요"}</h3><p>{catalogUnavailable ? "잠시 후 상품 목록에서 다시 확인해 주세요." : "새로운 공구가 열리면 이곳에서 만나보세요."}</p></div><Link href="/products">상품 목록 보기 <Icon name="arrow" size={18} /></Link></div>}
+      <Rail id="shopping-picks" eyebrow="EVERYDAY PICKS" title="지금 구매 가능한 공구" description="판매 중인 상품과 배송 조건을 확인해 보세요." icon="bag" href="/products" count={current.length}>
+        {current.length > 0 ? current.map(p => <ProductCard key={p.id} product={p} rank={topSellerIds.indexOf(p.id)} />) : <div className={styles.emptyCatalog}><span className={styles.emptyIcon}><Icon name="bag" size={30} /></span><div><h3>{catalogUnavailable ? "상품을 잠시 불러오지 못했어요" : "지금 구매할 수 있는 공구가 없어요"}</h3><p>{catalogUnavailable ? "잠시 후 상품 목록에서 다시 확인해 주세요." : upcoming.length ? "아래에서 다음 공구의 시작 시간을 확인해 보세요." : "지난 공구를 둘러보거나, 산지픽에서 지금 열린 먹거리 공구를 찾아보세요."}</p></div><Link href={upcoming.length ? "#upcoming-picks" : "/products"}>{upcoming.length ? "오픈 일정 보기" : catalogUnavailable ? "상품 목록 다시 보기" : "지난 공구 보기"} <Icon name="arrow" size={18} /></Link></div>}
       </Rail>
+
+      {upcoming.length > 0 && <Rail id="upcoming-picks" eyebrow="COMING NEXT" title="다음 공구, 미리 만나기" description="곧 열릴 새로운 발견을 먼저 확인하세요." icon="spark" href="/products" count={upcoming.length}>{upcoming.map(p => <Link className={styles.productCard} href={`/products/${p.id}`} key={p.id}><div className={styles.productImage}><FallbackImg src={p.main_image} alt={p.name} className={styles.containImage} /></div><div className={styles.productInfo}><span className={styles.orangeTag}>{p.open_label} 오픈 예정 · 한국시간</span><small>{p.brand}</small><h3>{p.name}</h3><p className={styles.shipping}>공구 일정 확인하기 <Icon name="arrow" size={16} /></p></div></Link>)}</Rail>}
 
       <section className={styles.sanjiFeature} aria-labelledby="sanji-feature-title">
         <div className={styles.sanjiCopy}>
@@ -164,7 +168,9 @@ export default function BlendHome({ products, upcoming, categories, topSellerIds
         <Link className={`${styles.stayCard} ${UTOP_CLOSED ? styles.closedStay : ""}`} href="/hotel/utop" data-sale-state={UTOP_CLOSED ? "ended" : undefined}><div className={styles.stayImage}><FallbackImg src="/room/double-1.png" alt="여수 유탑 마리나 객실" className={styles.coverImage} /><span>{UTOP_CLOSED ? "공구 마감" : "호텔·리조트"}</span></div><div className={styles.stayInfo}><small>여수 · 유탑 마리나</small><h3>바다 곁에서 쉬어가는 여행</h3><p>여수에서 만나는 오션뷰 리조트의 여유.</p><div><span>{UTOP_CLOSED ? "예약 마감 · 숙소 정보 보기" : "공구 상세·진행 상태 확인"}</span><Icon name="arrow" size={20} /></div></div></Link>
       </Rail>
 
-      {upcoming.length > 0 && <Rail id="upcoming-picks" eyebrow="COMING NEXT" title="다음 공구, 미리 만나기" description="곧 열릴 새로운 발견을 먼저 확인하세요." icon="spark" href="/products" count={upcoming.length}>{upcoming.map(p => <Link className={styles.productCard} href={`/products/${p.id}`} key={p.id}><div className={styles.productImage}><FallbackImg src={p.main_image} alt={p.name} className={styles.containImage} /></div><div className={styles.productInfo}><span className={styles.orangeTag}>{p.open_label} 오픈 예정</span><small>{p.brand}</small><h3>{p.name}</h3><p className={styles.shipping}>공구 일정 확인하기 <Icon name="arrow" size={16} /></p></div></Link>)}</Rail>}
+
+
+      {past.length > 0 && <Rail id="past-picks" eyebrow="PAST PICKS" title="지난 공구와 품절 상품" description="구매는 어렵지만 구성과 상품 정보는 다시 볼 수 있어요." icon="box" href="/products#past-deals" count={past.length}>{past.map(p => <ProductCard key={p.id} product={p} rank={-1} />)}</Rail>}
 
       <section className={styles.brandNote} aria-labelledby="brand-note-title"><div><span className={styles.eyebrow}>A GOOD PICK, TOGETHER.</span><h2 id="brand-note-title">물건을 넘어, 경험까지.<br /><span>공구의 가능성을 넓혀요.</span></h2></div><p>생활 속 작은 즐거움부터 특별한 여행까지.<br />블랜드픽은 함께 고를수록 더 즐거운<br className={styles.desktopBreak} /> 새로운 공구를 소개합니다.</p><span className={styles.noteMark} aria-hidden="true"><Icon name="spark" size={55} /></span></section>
 
