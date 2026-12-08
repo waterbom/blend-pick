@@ -134,3 +134,23 @@ test('expired prepared attempts return stock without sending any payment request
  assert.equal(calls,0);assert.equal(await allocated(),0);
  assert.equal((await query('SELECT stock FROM product_options')).rows[0].stock,100);
 });
+test('date snapshot in customer history, guest lookup, admin list, dispatch batch, repeated file export',async()=>{
+ await db.exec("ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS created_at timestamptz; ALTER TABLE order_return_events ADD COLUMN IF NOT EXISTS created_at timestamptz; ALTER TABLE orders ADD COLUMN IF NOT EXISTS stay_check_in date, ADD COLUMN IF NOT EXISTS stay_check_out date;CREATE TABLE IF NOT EXISTS reviews(order_id uuid,product_id uuid);");
+ assert.equal((await configure([slot(),slot(day2)])).status,200);
+ const paid=await pay('full',[line(day1,2),line(day2,3)]);
+ assert.equal(paid.status,200);
+ const order=(await query("UPDATE orders SET user_id=$1 RETURNING id",[id(100)])).rows[0];
+ const verify=(rows,field='ship_date')=>assert.deepEqual(rows.map(i=>i[field]).sort(),[day1,day2]);
+ const history=await load('lib/customer-orders.ts',mocks).getOrders(id(100),site);
+ verify(history[0].items);
+ const lookup=load('app/api/orders/lookup/route.ts',{...mocks,'@/lib/phone-verify':{normPhone:x=>x,isPhoneVerified:async()=>true}});
+ const guest=await lookup.POST(req('/x','POST',{phone:'01000000000'}));
+ verify((await guest.json()).orders[0].items);
+ const list=await api('admin/orders').GET(req());verify((await list.json())[0].items,'expected_ship_date');
+ const dispatch=load('lib/admin-dispatch.ts',mocks);
+ const batch=await dispatch.confirmDispatch(site,id(90),[order.id]);verify(batch.snapshot[0].items,'expected_ship_date');
+ const latest=await dispatch.currentDispatchExport(site,[order.id]);
+ verify(latest.snapshot[0].items,'expected_ship_date');
+ const again=await dispatch.currentDispatchExport(site,[order.id],batch.snapshot);
+ verify(again.snapshot[0].items,'expected_ship_date');
+});

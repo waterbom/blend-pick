@@ -53,3 +53,10 @@ test('date export isolates mixed orders after assigning stable supplier line num
  assert.equal(day.length,1);assert.equal(day[0][20],'2026-12-10');
  assert.equal(day[0][3],all[1][3]);assert.equal(day[0][13],1);
 });
+test('scheduled supplier rows omit the request for a different item and retain the delivery memo',()=>{
+ const o=fixture();
+ o.addr_memo='[희망 출고일 2026-12-12 · 출고일 미지정 상품만] 문 앞';
+ o.items[0].expected_ship_date=o.items[0].ship_date='2026-12-09';
+ assert.equal(toOrderRows([o],false,true,'2026-12-09')[0][10],'문 앞');
+ assert.equal(toOrderRows([o]).find(r=>r[20]==='미지정')[10],o.addr_memo);
+});

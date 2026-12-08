@@ -5,6 +5,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { orderQueue, dispatchIssues } from "@/lib/admin-workflow";
 import Link from "next/link";
 import OrderQuickView from "@/components/admin/OrderQuickView";
+import { deliveryMemoForLine } from "@/lib/requested-ship-date";
 import { downloadXlsx } from "@/lib/xlsx-download";
 import { matchesOrderSearch, selectionAction } from "@/lib/admin-list-workspace";
 import { useSiteKey } from "@/components/SiteContext";
@@ -118,7 +119,7 @@ export function toOrderRows(orders: Order[], includeStatus = false, uniqueDispat
         formatPhone(o.recipient_phone || o.buyer_phone),
         addr,
         o.addr_zipcode ?? "",
-        o.addr_memo ?? "",
+        deliveryMemoForLine(o.addr_memo ?? "", "ship_date" in item && !!item.ship_date),
         isAddon ? (main?.product_name ?? item.product_name) : item.product_name,
         isAddon
           ? item.product_name.replace(/^\[추가\]\s*/, "").replace(/\s*—[^—]*$/, "")

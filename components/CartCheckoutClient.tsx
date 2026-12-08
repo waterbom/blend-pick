@@ -87,7 +87,8 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     sameAsBuyer: false,
   });
   const hasScheduledItems = checkoutData?.items.some(i=>!i.is_addon && !!i.ship_date);
-  const requestedDate = hasScheduledItems ? "" : form.requestedShipDate;
+  const flexibleItems = checkoutData?.items.filter(i=>!i.is_addon && !i.ship_date) ?? [];
+  const requestedDate = flexibleItems.length ? form.requestedShipDate : "";
   const quoteItems=(checkoutData?.items||[]).map(i=>({product_id:i.product_id,option_id:i.option_id,ship_date:i.ship_date,parent_option_id:i.parent_option_id,quantity:i.quantity,price:i.price,is_addon:i.is_addon,name:i.name,link_code:i.link_code}));
   const expectedGoods=(checkoutData?.items||[]).reduce((n,i)=>n+shopUnitPrice(i.price,i.extra_price,i.option_id!=null)*i.quantity,0);
   const delivery=useShippingQuote(quoteItems,form.shippingZipcode,expectedGoods);
@@ -115,7 +116,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
       if(!data?.items?.length){router.replace('/cart');return;}
       setCheckoutData(data);
       const restored=restoreCheckoutForm(sessionStorage.getItem(CHECKOUT_DRAFT_KEY),form);
-      if (restored && restored.shipDateFor !== shipDateProducts(data.items)) restored.requestedShipDate = "";
+      if (restored && restored.shipDateFor !== shipDateProducts(data.items.filter(i=>!i.ship_date))) restored.requestedShipDate = "";
       if(restored){setForm(restored);setMemoCustom(!!restored.shippingMemo);setDraftNotice('입력하던 배송정보를 복원했습니다. 연락처 인증과 동의는 다시 확인해주세요.');}
       setDraftReady(true);
       const mains=data.items.filter(i=>!i.is_addon);
@@ -171,7 +172,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     if (!form.customerPhone) errs.customerPhone = "연락처를 입력해주세요.";
     if (phoneVerifyRequired && !phoneVerified) errs.phoneVerify = "비회원 주문은 휴대폰 인증 후 결제할 수 있어요.";
     if (!form.shippingAddress || !form.shippingZipcode) errs.shippingAddress = "주소 검색으로 배송지를 입력해주세요.";
-    const dateError = shipDateError(requestedDate, earliestShipDate(checkoutData.items));
+    const dateError = shipDateError(requestedDate, earliestShipDate(flexibleItems));
     if (dateError) errs.requestedShipDate = dateError;
     if (!privacyAgreed) errs.privacy = "개인정보 수집·이용에 동의해주세요.";
     setErrors(errs);
@@ -205,7 +206,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
       shippingZipcode: form.shippingZipcode,
       shippingAddress: form.shippingAddress,
       shippingAddress2: form.shippingAddress2,
-      shippingMemo: shippingMemoWithDate(form.shippingMemo, requestedDate),
+      shippingMemo: shippingMemoWithDate(form.shippingMemo, requestedDate, hasScheduledItems),
       orderName,
       isCartOrder: true,
     };
@@ -410,11 +411,11 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
             <label className="ds-label" htmlFor="checkout-address2">상세주소</label>
             <input id="checkout-address2" autoComplete="shipping address-line2" name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
-          {!hasScheduledItems && <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate(checkoutData.items)}
+          {flexibleItems.length>0 && <RequestedShipDate appliesTo={hasScheduledItems ? [...new Set(flexibleItems.map(i=>i.name))] : undefined} value={form.requestedShipDate} min={earliestShipDate(flexibleItems)}
             error={errors.requestedShipDate || ""}
             onChange={requestedShipDate => {
               clearError("requestedShipDate");
-              setForm(prev => ({ ...prev, requestedShipDate, shipDateFor: shipDateProducts(checkoutData.items) }));
+              setForm(prev => ({ ...prev, requestedShipDate, shipDateFor: shipDateProducts(flexibleItems) }));
             }} />}
           <div>
             <label className="ds-label">배송 메모</label>

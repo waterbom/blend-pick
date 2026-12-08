@@ -28,6 +28,11 @@ export function shipDateError(value: string, min: string) {
   return value < min ? `${min}부터 출고를 요청할 수 있어요.` : "";
 }
 
-export function shippingMemoWithDate(memo: string, date: string) {
-  return date ? [`[희망 출고일 ${date}]`, memo].filter(Boolean).join(" ") : memo;
+export function shippingMemoWithDate(memo: string, date: string, mixed = false) {
+  return date ? [`[희망 출고일 ${date}${mixed ? " · 출고일 미지정 상품만" : ""}]`, memo].filter(Boolean).join(" ") : memo;
+}
+
+// A supplier receiving a scheduled line should only see its own date and the general delivery note.
+export function deliveryMemoForLine(memo: string, scheduled: boolean) {
+  return scheduled ? memo.replace(/^\[희망 출고일 \d{4}-\d{2}-\d{2} · 출고일 미지정 상품만\] ?/, "") : memo;
 }

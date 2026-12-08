@@ -75,3 +75,24 @@ test('checkout saves the requested date alongside a separate delivery note, only
   assert.equal(f.walk(f.render(),n=>n.props?.name==='shippingMemo').props.value,'문 앞에 놔주세요');
  }finally{f.close();}
 });
+
+test('mixed orders keep optional requests separate from scheduled items',async()=>{
+ const f=setup();
+ try{
+  const order=JSON.parse(f.storage.get('cartCheckoutData'));
+  const dated={...order.items[0],id:'dated',product_id:'dated',name:'예약 상품',ship_date:'2099-12-30',expected_ship_date:'2099-12-30'};
+  order.items.push(dated);
+  f.storage.set('cartCheckoutData',JSON.stringify(order));
+  await f.init();
+  const dateField=()=>f.walk(f.render(),n=>typeof n.props?.min==='string' && n.props?.onChange);
+  assert.deepEqual(dateField().props.appliesTo,['검증 상품']);
+  assert.ok(dateField().props.min<'2099-12-30');
+  const memo=ship.shippingMemoWithDate('문 앞','2099-12-20',true);
+  assert.equal(ship.deliveryMemoForLine(memo,true),'문 앞');
+  assert.equal(ship.deliveryMemoForLine(memo,false),'[희망 출고일 2099-12-20 · 출고일 미지정 상품만] 문 앞');
+  order.items=[dated];
+  f.storage.set('cartCheckoutData',JSON.stringify(order));
+  await f.init();
+  assert.equal(dateField(),null);
+ }finally{f.close();}
+});

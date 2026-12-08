@@ -5,9 +5,10 @@ type Props = {
   min: string;
   onChange: (value: string) => void;
   error: string;
+  appliesTo?: string[];
 };
 
-export default function RequestedShipDate({ value, min, onChange, error }: Props) {
+export default function RequestedShipDate({ value, min, onChange, error, appliesTo }: Props) {
   const [year, month, day] = value.split("-");
   return (
     <div className="min-w-0">
@@ -25,6 +26,7 @@ export default function RequestedShipDate({ value, min, onChange, error }: Props
         aria-describedby={error ? "ship-date-hint ship-date-error" : "ship-date-hint"} />
       {error && <p id="ship-date-error" role="alert" data-field-error className="mt-1.5 text-xs text-red-700">{error}</p>}
       <p id="ship-date-hint" className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+        {appliesTo && <strong className="block mb-1">희망일 적용 상품 · {appliesTo.join(", ")}<br />이미 선택한 다른 상품의 출고일은 바뀌지 않아요.</strong>}
         {value && !error ? (
           <>{year}년 {Number(month)}월 {Number(day)}일에 출고를 요청해요.<br />실제 출고일은 달라질 수 있어요.</>
         ) : (
