@@ -59,9 +59,10 @@ test('detail and card show the option beside the literal price, avoid unverified
  assert.match(future,/<button class="sp-buy">옵션 미리보기<\/button>/);
  assert.match(future,/<button class="sp-gift" disabled=""/);
  assert.doesNotMatch(detail([target],{product:{...scheduled,status:'soldout'}}),/옵션 미리보기/);
- const held=detail([target],{product:{...product,id:'279c7e60-8615-427d-8b3d-a0c93308697e',status:'soldout',sale_start_at:null,sale_end_at:null}});
+ const clock=Date.now;Date.now=()=>Date.parse('2026-12-08T20:00:00+09:00');
+ let held;try{held=detail([target],{product:{...product,id:'279c7e60-8615-427d-8b3d-a0c93308697e',status:'soldout',sale_start_at:null,sale_end_at:null}});}finally{Date.now=clock;}
  assert.match(held,/<button class="sp-buy">옵션 미리보기/);
- assert.match(held,/오픈 시간 미정/);
+ assert.match(held,/12월 9일\(수\) 오후 7:00/);assert.match(held,/12월 12일\(토\) 오후 11:59/);
  assert.doesNotMatch(held,/다음 공구에서 만나요|재고가 마감되었습니다/);
  const rendered=detail([target,high]);
  assert.match(rendered,/<h1 class="sp-title">연지홍게<\/h1>/);

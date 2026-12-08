@@ -30,6 +30,8 @@ export function sanjiPriceBasis(price: number, options: {
   return optionText(matches[0].name, matches[0].value) || null;
 }
 
+export const PADO_ANNOUNCEMENT = {start:"2026-12-09T19:00:00+09:00",end:"2026-12-12T23:59:00+09:00"} as const;
+
 // This campaign remains browsable while its operator holds the sale closed.
 export function padoPreviewHold(id:string,status:string){
   return id==="279c7e60-8615-427d-8b3d-a0c93308697e" && status==="soldout";

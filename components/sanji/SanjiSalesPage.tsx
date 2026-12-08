@@ -4,7 +4,7 @@ import { SANJI_IMAGE_ASPECT_RATIO, SANJI_IMAGE_OBJECT_POSITION, SANJI_LARGE_IMAG
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { padoPreviewHold, sanjiOfferName, sanjiPriceBasis, sanjiScopedOffer } from "@/lib/sanji-offer-copy";
+import { PADO_ANNOUNCEMENT, padoPreviewHold, sanjiOfferName, sanjiPriceBasis, sanjiScopedOffer } from "@/lib/sanji-offer-copy";
 import { useShipDates } from "@/components/ShipDatePicker";
 import type { ShipConfig } from "@/lib/ship-dates";
 import { expectedShipLabel } from "@/lib/checkout-draft";
@@ -109,10 +109,10 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
   // ── 시간창·재고 ─────────────────────────────────────────────
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    if (!product.sale_start_at && !product.sale_end_at && !linkCode && !shipChoices) return;
+    if (!product.sale_start_at && !product.sale_end_at && !linkCode && !shipChoices && !padoPreviewHold(product.id,product.status)) return;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [product.sale_start_at, product.sale_end_at, linkCode, shipChoices]);
+  }, [product.sale_start_at, product.sale_end_at, linkCode, shipChoices, product.id, product.status]);
   const startMs = product.sale_start_at ? new Date(product.sale_start_at).getTime() : null;
   const publicEnd = product.sale_end_at ? new Date(product.sale_end_at).getTime() : null;
   const linkEnd = linkCode && product.link_end_at ? new Date(product.link_end_at).getTime() : null;
@@ -120,7 +120,9 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
   const saleState: "upcoming" | "open" | "ended" =
     startMs && startMs > nowMs ? "upcoming" : endMs && endMs <= nowMs ? "ended" : "open";
   const soldout = demo || product.status !== "active" || product.stock === 0;
-  const held = !demo && saleState !== "ended" && padoPreviewHold(product.id,product.status);
+  const announced = !demo && padoPreviewHold(product.id,product.status) && !startMs;
+  const announcementEnded = announced && nowMs>=Date.parse(PADO_ANNOUNCEMENT.end);
+  const held = !demo && !announcementEnded && saleState !== "ended" && padoPreviewHold(product.id,product.status);
   const preview = held || (saleState === "upcoming" && !soldout);
   const visibleChoices=shipChoices ?? (held ? previewChoices : null);
   useEffect(()=>{
@@ -128,7 +130,7 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
     const id=setInterval(()=>{if(document.visibilityState==="visible")router.refresh();},30000);
     return ()=>clearInterval(id);
   },[held,visibleChoices,router]);
-  const opening = saleState==="upcoming" && startMs ? openingTime(startMs) : "오픈 시간 미정";
+  const opening = saleState==="upcoming" && startMs ? openingTime(startMs) : announced ? openingTime(Date.parse(PADO_ANNOUNCEMENT.start)) : "오픈 시간 미정";
   const discount =
     !scopedOffer && product.original_price && product.original_price > price
       ? Math.round((1 - price / product.original_price) * 100)
@@ -309,7 +311,7 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
 
   // 미등록 예시 상품은 구매·선물 선택 창부터 닫는다.
   const ctaLabel =
-    saleState === "ended" || product.status === "ended" ? "공구 마감"
+    announcementEnded || saleState === "ended" || product.status === "ended" ? "공구 마감"
     : preview ? "옵션 미리보기"
     : soldout ? "재고 마감"
     : "구매하기";
@@ -470,10 +472,10 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
           ))}
         </div>
         {images.length > 1 && <span className="sp-count" aria-hidden>{slide + 1} / {images.length}</span>}
-        {preview && <div className="sp-opening"><div>공동구매 오픈<time dateTime={saleState==="upcoming" ? product.sale_start_at! : undefined}>{opening}</time></div></div>}
+        {preview && <div className="sp-opening"><div>공동구매 오픈<time dateTime={saleState==="upcoming" ? product.sale_start_at! : announced ? PADO_ANNOUNCEMENT.start : undefined}>{opening}</time></div></div>}
         {!preview && (soldout || saleState === "ended") && (
           <div className="sp-closed-cover">
-            {saleState === "ended" || product.status === "ended" ? "공구 마감" : "재고가 마감되었습니다"}
+            {announcementEnded || saleState === "ended" || product.status === "ended" ? "공구 마감" : "재고가 마감되었습니다"}
           </div>
         )}
       </div>
@@ -486,7 +488,7 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
         </div>
       )}
       {preview && (
-        <div className="sp-deal soon"><span>오픈 예정</span><span className="t">{opening}</span></div>
+        <div className="sp-deal soon"><span>공구 일정</span><span className="t">오픈 {opening}{announced && <><br/>마감 {openingTime(Date.parse(PADO_ANNOUNCEMENT.end))}</>}</span></div>
       )}
       {!preview && (saleState === "ended" || soldout) && <div className="sp-deal closed"><span>{ctaLabel}</span><span>다음 공구에서 만나요</span></div>}
 
@@ -661,7 +663,7 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
             <div className="grip" />
             <h4>{preview ? "옵션 미리보기" : sheet === "gift" ? "선물하기" : "구매하기"}</h4>
             <p className="sp-sheet-product">{displayName}</p>
-            {preview && <p className="sp-note">{opening}{saleState==="upcoming" ? " 오픈 · 한국시간" : ""}<br/>옵션과 수량{visibleChoices ? ", 출고일" : ""}을 미리 선택해 보세요. 결제 전에는 재고가 확보되지 않아요.</p>}
+            {preview && <p className="sp-note">{opening}{saleState==="upcoming" || announced ? " 오픈 · 한국시간" : ""}<br/>옵션과 수량{visibleChoices ? ", 출고일" : ""}을 미리 선택해 보세요. 결제 전에는 재고가 확보되지 않아요.</p>}
             {sheet === "gift" && <p className="sp-note">결제 단계에서 받는 분 이름·주소를 입력하면 그 주소로 바로 보내드려요.</p>}
             {hasOptions ? (
               <>
