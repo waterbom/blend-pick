@@ -18,6 +18,7 @@ import { productShippingFee, regionalShippingEnabled, shippingLabel } from "@/li
 import type { SanjiCard, SanjiOption, SanjiProduct, SanjiReview, SanjiStats } from "@/lib/sanji-data";
 import SanjiIcon from "@/components/sanji/SanjiIcon";
 import SanjiProductCard from "@/components/sanji/SanjiProductCard";
+import ProductFactsCard from "@/components/ProductFactsCard";
 import ShoppingHelpLinks from "@/components/ShoppingHelpLinks";
 import SanjiProductStyles from "@/components/sanji/SanjiProductStyles";
 
@@ -538,7 +539,7 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
         <div className="sp-band" />
       </>}
 
-      <div id="sanji-shopping-help" className="scroll-mt-24 px-4"><ShoppingHelpLinks food /></div>
+      <div id="sanji-shopping-help" className="scroll-mt-24 px-4"><ProductFactsCard facts={product.product_facts} /><ShoppingHelpLinks food /></div>
 
       {/* 탭 */}
       <div className="sp-tabs">

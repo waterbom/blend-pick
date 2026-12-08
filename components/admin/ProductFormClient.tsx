@@ -1,6 +1,8 @@
 "use client";
 import { apiErrorMessage, readApiJson } from '@/lib/api-error-message';
 
+import ProductFactsCard from "@/components/ProductFactsCard";
+import { fieldsForProductFacts, missingProductFacts, parseProductFacts, productFactRows, PRODUCT_FACT_FIELDS, PRODUCT_FACT_KIND_LABELS, PRODUCT_FACT_MAX_LENGTH, suggestedProductFactKind, type ProductFacts } from "@/lib/product-facts";
 import { productSeo } from "@/lib/product-seo";
 import { regionalShippingEnabled } from "@/lib/shipping";
 import { useState, useEffect, useRef, createContext, useContext } from "react";
@@ -54,6 +56,7 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
   const [options, setOptions] = useState<OptionRow[]>([]);
   const [addons, setAddons] = useState<AddonRow[]>([]);
   const [addonMulti, setAddonMulti] = useState(true);
+  const [productFactsInput, setProductFactsInput] = useState<ProductFacts | null>(null);
   const [stockConfirmed, setStockConfirmed] = useState(false);
   const [detailFullscreen, setDetailFullscreen] = useState(false);
   const [detailUploading, setDetailUploading] = useState(false);
@@ -106,6 +109,9 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
     detail_html: "",
   });
 
+  const factsDraft: ProductFacts = productFactsInput ?? { kind: suggestedProductFactKind(form.category, currentSiteKey), values: {} };
+  const missingFacts = missingProductFacts(factsDraft);
+
   useEffect(() => {
     fetch("/api/admin/categories").then(r => readApiJson(r, "상품 분류를 불러오지 못했습니다.")).then(d=>{if(Array.isArray(d))setCategories(d);}).catch(error => setError(apiErrorMessage(error)));
   }, []);
@@ -157,6 +163,8 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
         const rawAttr = data.shipping_attr || "standard";
         const isCustomAttr = rawAttr !== "standard";
         setManualStatus(opts?.stripTagPrefix ? "draft" : (["inactive","ended"].includes(data.status)?"soldout":data.status ?? "draft"));
+        // A new campaign needs a fresh check against the actual packaging/model.
+        setProductFactsInput(opts?.stripTagPrefix ? null : parseProductFacts(data.product_facts).value);
         setForm({
           name: opts?.stripTagPrefix ? String(data.name ?? "").replace(/^\[[^\]]*\]\s*/, "") : (data.name ?? ""),
           brand: data.brand ?? "",
@@ -415,6 +423,7 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
       revoke_link: !useLink,
       manufacturer: form.manufacturer || null,
       origin_country: form.origin_country || null,
+      product_facts: productFactsInput ?? undefined,
       product_condition: form.product_condition,
       manufacture_date: form.manufacture_date || null,
       sale_type: form.sale_type,
@@ -730,6 +739,28 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
                 type="date" className={inp} />
             </div>
           </Grid2>
+        </Section>
+
+        <Section title="구매 전 상품정보">
+          <p className="text-sm text-gray-600">현재 포장 또는 공급사 자료에서 확인한 내용만 입력하세요. 빈 항목은 고객 화면에 나오지 않습니다. 옵션별 안내가 다르면 적용 옵션을 문구에 함께 적어주세요.</p>
+          <label className="block">
+            <span className={lbl}>상품정보 유형</span>
+            <select className={inp} value={factsDraft.kind} onChange={e => {
+              const kind = e.currentTarget.value as ProductFacts["kind"];
+              // Only fields for the saved kind are published.
+              setProductFactsInput({ ...factsDraft, kind });
+            }}>
+              {Object.entries(PRODUCT_FACT_KIND_LABELS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+            </select>
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {fieldsForProductFacts(factsDraft.kind).map(key => <label className="block" key={key}>
+              <span className={lbl}>{PRODUCT_FACT_FIELDS[key]}</span>
+              <textarea className={inp + " min-h-16"} value={factsDraft.values[key] ?? ""} maxLength={PRODUCT_FACT_MAX_LENGTH}
+                onChange={e => setProductFactsInput({ kind: factsDraft.kind, values: { ...factsDraft.values, [key]: e.currentTarget.value } })} />
+            </label>)}
+          </div>
+          {copyLocked && <p className="text-xs text-gray-500">상품정보는 복제하지 않습니다. 실제 자료로 확인 후 입력하려면 복제 잠금을 해제해주세요.</p>}
         </Section>
 
         </fieldset>
@@ -1398,10 +1429,14 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
           <h2 id="product-publish-check" className="font-bold">판매 전 상품정보 체크리스트</h2>
           <p className="mt-1">저장을 막지 않는 확인 항목이에요. 실제 포장이나 공급사 자료로 확인한 정보만 공개해 주세요.</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>{currentSiteKey === "sanjipick" || /^식품/.test(form.category) ? "원산지·중량·구성, 보관법·소비기한·알레르기 등 품목에 해당하는 정보를 확인했나요?" : "규격·재질·포함 구성, 제조·수입 정보와 해당하는 인증·A/S를 확인했나요?"}</li>
+            <li>{missingFacts.length ? "확인 후 입력 권장: " + missingFacts.join(" · ") : "주요 상품정보가 입력되었습니다. 실제 라벨과 일치하는지 확인해주세요."}</li>
+            <li>원산지·제조/수입 정보와 품목별 추가 표시사항은 해당하는 항목만 확인해주세요.</li>
             <li>대표 가격이 어느 옵션 기준인지, 상세 설명과 공유 제목이 같은 조건을 말하는지 확인했나요?</li>
             <li>출고일, 일반 배송비, 지정 지역·설치비와 교환 문의 안내를 확인했나요?</li>
           </ul>
+          <h3 className="mt-3 font-bold">고객 화면 미리보기</h3>
+          <ProductFactsCard facts={factsDraft} />
+          {!productFactRows(factsDraft).length && <p>입력한 항목이 없어 상품정보 카드가 표시되지 않습니다.</p>}
           <div className="mt-2 flex flex-wrap gap-x-4">
             <button type="button" className="min-h-11 underline underline-offset-4" onClick={()=>setStep(0)}>상품 정보</button>
             <button type="button" className="min-h-11 underline underline-offset-4" onClick={()=>setStep(1)}>가격·옵션</button>

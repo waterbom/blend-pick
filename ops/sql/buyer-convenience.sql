@@ -23,3 +23,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS product_ship_slot_key ON product_ship_slots
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS ship_date date;
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS ship_slot_id uuid;
 CREATE INDEX IF NOT EXISTS order_items_ship_day ON order_items(ship_date,order_id) WHERE ship_date IS NOT NULL;
+
+-- Optional buyer-facing facts; no backfill or rewrite of existing product rows.
+ALTER TABLE products_shop ADD COLUMN IF NOT EXISTS product_facts jsonb;

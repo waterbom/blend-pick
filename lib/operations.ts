@@ -27,17 +27,32 @@ export function workElapsed(hours: Row["age_hours"], origin: string): string {
 // 조회 전용. 우선순위와 72시간 기준은 확인 순서이며 배송 약속 위반 판정이 아니다.
 export async function getTodayWork(site: SiteKey): Promise<WorkGroup[]> {
   const specs = [
-    { key: "unshipped", title: "결제 후 3일 이상 미출고", explanation: "결제 완료·주문 확인·배송 준비 상태 중 결제 후 72시간 이상 지난 주문입니다. 예약 출고일을 먼저 확인하세요.",
-      steps: ["주문 상품과 약속된 출고일 확인", "공급사에 발주 접수·출고 가능일 확인", "실제 발송 후 택배사·운송장 등록"],
-      resolvedWhen: "실제 발송 후 배송중으로 반영되거나 주문이 취소되면 다음 조회에서 제외됩니다. 주문 확인·배송 준비로만 바꾸면 계속 표시됩니다.",
-      sortLabel: "결제가 오래된 순", origin: "결제",
-      sql: `SELECT id, order_number AS label, status,
-          CASE status WHEN 'paid' THEN '결제 완료 · 발주 확인 필요' WHEN 'confirmed' THEN '주문 확인 · 출고 일정 확인 필요' ELSE '배송 준비 · 발송 여부 확인 필요' END AS detail,
-          EXTRACT(EPOCH FROM (NOW() - paid_at))/3600 AS age_hours,
-          to_char(paid_at AT TIME ZONE 'Asia/Seoul', 'YYYY/MM/DD HH24:MI') AS event_at, COUNT(*) OVER() AS total
-        FROM orders WHERE site = $1 AND status IN ('paid', 'confirmed', 'preparing') AND order_type IN ('shop', 'campaign') AND paid_at <= NOW() - INTERVAL '72 hours'
-        ORDER BY paid_at ASC, id ASC LIMIT 30`, params: [site],
-      item: (row: Row) => ({ href: `/admin/orders/${row.id}`, priority: "today" as const, actionLabel: "주문·출고 확인", nextAction: row.status === 'paid' ? "공급사 발주 접수 여부와 예약 출고일을 확인하세요." : row.status === 'confirmed' ? "공급사의 출고 가능일을 확인하고, 약속된 출고일과 비교하세요." : "실제 발송 여부를 확인하고 발송됐다면 운송장을 등록하세요." }) },
+    { key: "unshipped", title: "미출고 확인 필요", explanation: "확정 출고일이 지난 상품이 있거나, 확정일 없는 상품이 결제 후 72시간 이상 출고되지 않은 주문입니다. 오늘 및 이후 확정 출고분은 제외합니다. 희망 출고일은 확정일로 간주하지 않습니다.",
+      steps: ["주문 상품별 확정 출고일 확인", "공급사에 발주 접수·출고 가능일 확인", "실제 발송 후 택배사·운송장 등록"],
+      resolvedWhen: "확인 대상 상품을 모두 출고하거나 주문을 취소하면 다음 조회에서 제외됩니다. 주문 확인·배송 준비로만 바꾸면 계속 표시됩니다.",
+      sortLabel: "확인이 필요한 시점이 오래된 순", origin: "확인 필요 시점",
+      sql: `WITH eligible AS (
+          SELECT o.id, o.order_number, o.status, o.paid_at
+          FROM orders o WHERE o.site = $1 AND o.status IN ('paid', 'confirmed', 'preparing')
+            AND o.order_type IN ('shop', 'campaign') AND o.paid_at <= NOW()
+        ), deadlines AS (
+          SELECT o.id, o.order_number, o.status, oi.ship_date AS ship_day,
+            CASE WHEN oi.ship_date IS NULL THEN o.paid_at + INTERVAL '72 hours'
+              ELSE (oi.ship_date + 1)::timestamp AT TIME ZONE 'Asia/Seoul' END AS review_at
+          FROM eligible o LEFT JOIN order_items oi ON oi.order_id = o.id
+        ), due AS (
+          SELECT id, order_number, status, MIN(review_at) AS review_at,
+            MIN(ship_day) AS overdue_date, BOOL_OR(ship_day IS NULL) AS unscheduled
+          FROM deadlines WHERE review_at <= NOW()
+          GROUP BY id, order_number, status
+        )
+        SELECT id, order_number AS label, status,
+          CONCAT_WS(' · ', CASE WHEN overdue_date IS NOT NULL THEN '확정 출고일 ' || to_char(overdue_date, 'YYYY-MM-DD') || ' 경과' END,
+            CASE WHEN unscheduled THEN '확정일 미지정 상품: 결제 후 72시간 경과' END) AS detail,
+          EXTRACT(EPOCH FROM (NOW() - review_at))/3600 AS age_hours,
+          to_char(review_at AT TIME ZONE 'Asia/Seoul', 'YYYY/MM/DD HH24:MI') AS event_at, COUNT(*) OVER() AS total
+        FROM due ORDER BY review_at ASC, id ASC LIMIT 30`, params: [site],
+      item: (row: Row) => ({ href: `/admin/orders/${row.id}`, priority: "today" as const, actionLabel: "주문·출고 확인", nextAction: row.status === 'paid' ? "공급사 발주 접수 여부와 해당 상품의 확정 출고일을 확인하세요." : row.status === 'confirmed' ? "공급사의 출고 가능일을 확인하고, 약속된 출고일과 비교하세요." : "해당 상품의 실제 발송 여부를 확인하고 발송됐다면 운송장을 등록하세요." }) },
     { key: "tracking", title: "배송 중 · 송장 정보 누락", explanation: "배송중인데 택배사 또는 운송장번호가 없어 배송 조회가 어려운 주문입니다. 먼저 확인하세요.",
       steps: ["누락된 항목 확인", "공급사 발송 내역과 송장 대조", "주문 상세에서 누락 송장 정보 저장"],
       resolvedWhen: "택배사와 운송장번호가 모두 저장되면 다음 조회에서 제외됩니다.", sortLabel: "출고 시각 미기록 우선, 출고가 오래된 순", origin: "출고",

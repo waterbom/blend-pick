@@ -9,6 +9,7 @@ const pool={query:(...args)=>db.query(...args)};
 const mocks={'@/lib/db-shop':pool};
 (async()=>{
  await db.exec(`CREATE TABLE orders(id uuid primary key,site text,order_number text,status text,order_type text default 'shop',paid_at timestamptz,shipped_at timestamptz,created_at timestamptz default now(),tracking_company text,tracking_number text);
+ CREATE TABLE order_items(id uuid primary key,order_id uuid,ship_date date);
  CREATE TABLE products_shop(id uuid primary key,name text,category text,status text,stock int,sale_start_at timestamptz,sale_end_at timestamptz,created_at timestamptz default now());
  CREATE TABLE order_returns(id uuid primary key,order_id uuid,kind text,status text,reason text,created_at timestamptz default now());`);
  const get=load('lib/operations.ts',mocks).getTodayWork;
@@ -17,8 +18,23 @@ const mocks={'@/lib/db-shop':pool};
   for(const [n,status,hours,site,type] of [[1,'paid',72,'blendpick','shop'],[2,'confirmed',90,'blendpick','campaign'],[3,'preparing',80,'blendpick','shop'],[4,'paid',71,'blendpick','shop'],[5,'cancelled',90,'blendpick','shop'],[6,'paid',90,'sanjipick','shop'],[7,'paid',90,'blendpick','hotel']])
    await db.query(`INSERT INTO orders(id,site,order_number,status,paid_at,order_type) VALUES($1,$2,$3,$4,NOW()-$5*INTERVAL '1 hour',$6)`,[id(n),site,'ORDER-'+n,status,hours,type]);
   const g=(await get('blendpick'))[0];assert.equal(g.total,3);assert.deepEqual(g.items.map(x=>x.id),[id(2),id(3),id(1)]);
-  assert.match(g.items[2].elapsed,/3일 0시간/);assert.match(g.items[0].nextAction,/출고 가능일/);assert.match(g.items[1].nextAction,/운송장/);assert.match(g.items[2].nextAction,/발주/);
+  assert.match(g.items[2].elapsed,/1시간 미만/);assert.match(g.items[0].nextAction,/출고 가능일/);assert.match(g.items[1].nextAction,/운송장/);assert.match(g.items[2].nextAction,/발주/);
   await db.exec('COMMIT');
+ });
+ await test('future and same-day KST slots do not alert; elapsed slots, mixed lines and legacy lines are counted once per order',async()=>{
+  await db.exec('BEGIN');
+  for(const [n,hours] of [[140,200],[141,200],[142,1],[143,90],[144,90],[145,1],[146,90],[147,72]])
+   await db.query("INSERT INTO orders(id,site,order_number,status,paid_at) VALUES($1,'sanjipick',$2,'paid',NOW()-$3*INTERVAL '1 hour')",[id(n),'DUE-'+n,hours]);
+  let line=200;
+  for(const [n,offset] of [[140,3],[141,0],[142,-1],[143,5],[143,null],[144,-2],[144,3],[144,null],[145,null],[147,0],[147,3]])
+   await db.query("INSERT INTO order_items(id,order_id,ship_date) VALUES($1,$2,(NOW() AT TIME ZONE 'Asia/Seoul')::date + $3::integer)",[id(line++),id(n),offset]);
+  const g=(await get('sanjipick'))[0];const matching=g.items.filter(item=>item.label.startsWith('DUE-'));
+  assert.deepEqual(matching.map(x=>x.label).sort(),['DUE-142','DUE-143','DUE-144','DUE-146']);
+  assert.equal(g.total,5);
+  assert.match(matching.find(x=>x.label==='DUE-142').detail,/확정 출고일 .* 경과/);
+  assert.match(matching.find(x=>x.label==='DUE-143').detail,/확정일 미지정/);
+  assert.match(matching.find(x=>x.label==='DUE-144').detail,/확정 출고일 .* 경과 · 확정일 미지정/);
+  await db.exec('ROLLBACK');
  });
  await test('missing carrier, number, both and missing timestamps are distinguished',async()=>{
   for(const [n,carrier,number,shipped] of [[10,null,null,null],[11,'04',' ','2026-09-06T00:00:00Z'],[12,' ','123','2026-09-05T00:00:00Z'],[13,'04','123',null]])

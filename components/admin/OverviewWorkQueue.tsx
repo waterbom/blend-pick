@@ -22,6 +22,6 @@ export default function OverviewWorkQueue({groups,unavailable=[]}:{groups:WorkGr
   {!filtered.length&&<p className="overview-empty"><AdminIcon name="check"/>{unavailable.length?'확인된 항목이 없습니다. 조회 실패 항목은 다시 확인해 주세요.':'현재 확인이 필요한 항목이 없습니다.'}</p>}
   {filtered.length>limit&&<button type="button" className="overview-more" onClick={()=>setLimit(n=>n+12)}>나머지 {filtered.length-limit}개 항목 더 보기</button>}
   {visibleTotal>filtered.length&&<p className="overview-footnote">{visibleTotal.toLocaleString()}건 중 우선 확인할 {filtered.length.toLocaleString()}건을 불러왔습니다. 처리 후 새로고침하면 다음 항목이 표시됩니다.</p>}
-  <p className="overview-footnote">업무 항목 기준으로 한 주문이 여러 번 표시될 수 있습니다. 미출고는 결제 후 72시간 경과 기준이며, 예약 출고일을 먼저 확인하세요.</p>
+  <p className="overview-footnote">업무 항목 기준으로 한 주문이 여러 번 표시될 수 있습니다. 미출고는 확정 출고일 경과 또는 확정일 미지정 상품의 결제 후 72시간 경과를 기준으로 합니다.</p>
  </section>;
 }

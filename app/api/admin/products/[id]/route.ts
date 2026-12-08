@@ -1,3 +1,4 @@
+import { parseProductFacts } from "@/lib/product-facts";
 import { rollbackSafely, withApiErrors, readJsonObject, reportApiError, apiErrorResponse } from '@/lib/api-errors';
 import { saveProductLogistics } from "@/lib/product-logistics";
 import { currentAdminSite, adminProductScopeSql } from "@/lib/admin-site";
@@ -62,6 +63,8 @@ async function handlePATCH(req: Request, { params }: {
     if (!scoped.rows.length)
         return NextResponse.json({ error: "Not found" }, { status: 404 });
     const body = await readJsonObject(req);
+    const productFacts = parseProductFacts(body.product_facts);
+    if (productFacts.error) return NextResponse.json({ error: productFacts.error }, { status: 400 });
     if (site !== "sanjipick" && body.revoke_link === false)
         return NextResponse.json({ error: "비전시 링크는 산지픽에서 설정해주세요." }, { status: 400 });
     if (body.category && !(site === "sanjipick" ? scope.param.includes(body.category) : !scope.param.includes(body.category)))
@@ -149,6 +152,9 @@ async function handlePATCH(req: Request, { params }: {
             linkPrice,
             revoke_link === true,
         ]);
+        if (Object.hasOwn(body, "product_facts")) {
+            await client.query("UPDATE products_shop SET product_facts=$1::jsonb WHERE id=$2", [productFacts.value, id]);
+        }
         await client.query("DELETE FROM product_images WHERE product_id = $1", [id]);
         if (Array.isArray(extra_images)) {
             for (let i = 0; i < extra_images.length; i++) {

@@ -11,7 +11,7 @@ async function handlePOST(req: Request) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     try {
         const b = await readJsonObject(req);
-        if (b.action === 'download') return NextResponse.json(await currentDispatchExport((await currentAdminSite()).key,b.orderIds));
+        if (b.action === 'download') return NextResponse.json(await currentDispatchExport((await currentAdminSite()).key,b.orderIds,undefined,b.shipDate,b.supplier));
         return NextResponse.json(await confirmDispatch((await currentAdminSite()).key, b.request_key, b.orderIds));
     }
     catch (e) {
@@ -29,7 +29,7 @@ async function handleGET(req: Request) {
     const batch = r.rows[0];
     if (!batch) return NextResponse.json({error:'이력을 찾을 수 없습니다.'},{status:404});
     try {
-        const current = await currentDispatchExport(site,batch.snapshot.map((o: {id:string})=>o.id),batch.snapshot);
+        const current = await currentDispatchExport(site,batch.snapshot.map((o: {id:string})=>o.id),batch.snapshot,new URL(req.url).searchParams.get('shipDate') ?? undefined,new URL(req.url).searchParams.get('supplier') ?? undefined);
         return NextResponse.json({...batch,...current});
     } catch(e) {
         return apiErrorResponse(e, {error:e instanceof DispatchError?e.message:'현재 출고 대상을 확인하지 못했습니다.'},{status:e instanceof DispatchError?e.status:500});

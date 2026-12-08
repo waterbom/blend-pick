@@ -7,8 +7,8 @@ export async function getOrderQueueSummary(site: SiteKey, at = new Date().toISOS
   const { rows } = await shopPool.query<QueueOrder>(`SELECT o.status,o.order_type,o.paid_at,
     COALESCE(o.payment_key LIKE 'SIM_%',false) AS test_payment,
     COALESCE(json_agg(json_build_object('product_id',oi.product_id,'product_name',oi.product_name,
-      'expected_ship_date',to_jsonb(p)->>'expected_ship_date')) FILTER(WHERE oi.id IS NOT NULL),'[]'::json) AS items
-    FROM orders o LEFT JOIN order_items oi ON oi.order_id=o.id LEFT JOIN products_shop p ON p.id=oi.product_id
+      'ship_date',to_jsonb(oi)->>'ship_date')) FILTER(WHERE oi.id IS NOT NULL),'[]'::json) AS items
+    FROM orders o LEFT JOIN order_items oi ON oi.order_id=o.id
     WHERE o.site=$1 AND o.order_type IN ('shop','campaign') AND o.status IN ('paid','confirmed','preparing','shipped')
     AND COALESCE(o.payment_key,'') NOT LIKE 'SIM_%' GROUP BY o.id`, [site]);
   return summarizeQueue(rows, at);
