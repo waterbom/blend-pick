@@ -55,6 +55,9 @@ const fmtDate = (s: string) => {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
 };
 
+const openingFormat = new Intl.DateTimeFormat("ko-KR", {
+  timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"short",hour:"numeric",minute:"2-digit",hour12:true,
+});
 const linkCloseFormat = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -112,6 +115,8 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
   const saleState: "upcoming" | "open" | "ended" =
     startMs && startMs > nowMs ? "upcoming" : endMs && endMs <= nowMs ? "ended" : "open";
   const soldout = demo || product.status !== "active" || product.stock === 0;
+  const preview = saleState === "upcoming" && !soldout;
+  const opening = preview && startMs ? openingFormat.format(startMs) : "";
   const discount =
     !scopedOffer && product.original_price && product.original_price > price
       ? Math.round((1 - price / product.original_price) * 100)
@@ -294,7 +299,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
   const ctaLabel =
     saleState === "ended" || product.status === "ended" ? "공구 마감"
     : soldout ? "재고 마감"
-    : saleState === "upcoming" ? "오픈 예정"
+    : preview ? "옵션 미리보기"
     : "구매하기";
 
   const socialPill =
@@ -333,6 +338,9 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
         .sp-deal b{font-weight:700}
         .sp-deal .t{font-variant-numeric:tabular-nums;font-weight:700;font-size:13px;white-space:nowrap}
         .sp-deal.soon{background:#edf2f5;color:#4c6472}
+        .sp-opening{position:absolute;inset:0;pointer-events:none;display:grid;place-items:center;background:#180c0733}
+        .sp-opening div{text-align:center;color:white;background:#21150ee0;border-radius:12px;padding:14px 20px;font-size:13px;line-height:1.6}
+        .sp-opening time{display:block;font-size:clamp(17px,4.8vw,21px);font-weight:700;letter-spacing:-.03em}
         .sp-deal.closed{background:#8e3037;color:#fff}
         .sp-closed-cover{position:absolute;inset:0;background:#27141b80;pointer-events:none;display:grid;place-items:center;color:#fff;font-size:21px;font-weight:700}
         .sp-head{padding:18px 16px 0}
@@ -447,6 +455,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
           ))}
         </div>
         {images.length > 1 && <span className="sp-count" aria-hidden>{slide + 1} / {images.length}</span>}
+        {preview && <div className="sp-opening"><div>공동구매 오픈<time dateTime={product.sale_start_at!}>{opening}</time></div></div>}
         {(soldout || saleState === "ended") && (
           <div className="sp-closed-cover">
             {saleState === "ended" || product.status === "ended" ? "공구 마감" : "재고가 마감되었습니다"}
@@ -462,7 +471,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
         </div>
       )}
       {saleState === "upcoming" && !soldout && (
-        <div className="sp-deal soon"><span>오픈 예정</span><span className="t">{product.sale_start_at ? fmtDate(product.sale_start_at) + " 오픈" : ""}</span></div>
+        <div className="sp-deal soon"><span>오픈 예정</span><span className="t">{opening}</span></div>
       )}
       {(saleState === "ended" || soldout) && <div className="sp-deal closed"><span>{ctaLabel}</span><span>다음 공구에서 만나요</span></div>}
 
@@ -622,7 +631,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
         <div className="sp-btns">
           <a className="sp-home" href={linkBase || "/"} aria-label="산지픽 홈"><SanjiIcon name="home" size={24}/></a>
           <button className="sp-gift" disabled={saleState !== "open" || soldout} onClick={() => setSheet("gift")}>선물하기</button>
-          <button className="sp-buy" disabled={saleState !== "open" || soldout} onClick={() => setSheet("buy")}>{ctaLabel}</button>
+          <button className="sp-buy" disabled={saleState === "ended" || soldout} onClick={() => setSheet("buy")}>{ctaLabel}</button>
         </div>
       </div>
 
@@ -633,8 +642,9 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
           <div className="sp-sheet" role="dialog" aria-modal aria-label="상품 옵션 선택">
             <button className="sp-sheet-close" type="button" onClick={()=>setSheet(null)} aria-label="옵션 선택 닫기">×</button>
             <div className="grip" />
-            <h4>{sheet === "gift" ? "선물하기" : "구매하기"}</h4>
+            <h4>{preview ? "옵션 미리보기" : sheet === "gift" ? "선물하기" : "구매하기"}</h4>
             <p className="sp-sheet-product">{displayName}</p>
+            {preview && <p className="sp-note">{opening} 오픈 · 한국시간<br/>옵션과 수량{shipChoices ? ", 출고일" : ""}을 미리 선택해 보세요. 결제 전에는 재고가 확보되지 않아요.</p>}
             {sheet === "gift" && <p className="sp-note">결제 단계에서 받는 분 이름·주소를 입력하면 그 주소로 바로 보내드려요.</p>}
             {hasOptions ? (
               <>
@@ -679,9 +689,9 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
               <span>예상 {totalCount}개 · 지역 추가비·설치비 별도{shipping > 0 ? ` · 배송비 ${won(shipping)}` : " · 무료배송"}</span>
               <b>{won(itemsTotal + shipping)}</b>
             </div>
-            {!linkCode && <button type="button" className="sp-cart" disabled={!canBuy||cartBusy} onClick={addToCart}>{cartBusy?'담는 중…':'장바구니에 담기'}</button>}
+            {!preview && !linkCode && <button type="button" className="sp-cart" disabled={!canBuy||cartBusy} onClick={addToCart}>{cartBusy?'담는 중…':'장바구니에 담기'}</button>}
             <button className="sp-buy" style={{ width: "100%" }} disabled={!canBuy || going} onClick={checkout}>
-              {demo ? "재고 마감" : going ? "이동 중..." : sheet === "gift" ? "선물 결제하기" : "바로 구매하기"}
+              {preview ? "오픈 후 구매 가능" : demo ? "재고 마감" : going ? "이동 중..." : sheet === "gift" ? "선물 결제하기" : "바로 구매하기"}
             </button>
           </div>
         </>

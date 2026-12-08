@@ -53,6 +53,12 @@ test('detail and card show the option beside the literal price, avoid unverified
  const target=makeOption('실속형(수율70%내외) 8~9마리 3kg',38900);
  const high=makeOption('고급형(수율80%내외) 7마리 3kg',47900);
  const detail=(options,extra={})=>renderToStaticMarkup(React.createElement(View,{...props,options,...extra}));
+ const scheduled={...product,sale_start_at:'2099-12-09T10:00:00Z',sale_end_at:null};
+ const future=detail([target],{product:scheduled});
+ assert.match(future,/class="sp-opening".*12월 9일.*오후 7:00/);
+ assert.match(future,/<button class="sp-buy">옵션 미리보기<\/button>/);
+ assert.match(future,/<button class="sp-gift" disabled=""/);
+ assert.doesNotMatch(detail([target],{product:{...scheduled,status:'soldout'}}),/옵션 미리보기/);
  const rendered=detail([target,high]);
  assert.match(rendered,/<h1 class="sp-title">연지홍게<\/h1>/);
  assert.match(rendered,/class="now">38,900원.*class="sp-price-basis">실속형\(수율70%내외\) 8~9마리 3kg 기준/);
