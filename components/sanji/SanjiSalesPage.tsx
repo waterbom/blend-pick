@@ -55,9 +55,12 @@ const fmtDate = (s: string) => {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
 };
 
-const openingFormat = new Intl.DateTimeFormat("ko-KR", {
-  timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"short",hour:"numeric",minute:"2-digit",hour12:true,
-});
+function openingTime(ms:number){
+  // Format KST consistently across server and browser ICU versions.
+  const d=new Date(ms+9*3600000);
+  const h=d.getUTCHours();
+  return `${d.getUTCMonth()+1}월 ${d.getUTCDate()}일(${"일월화수목금토"[d.getUTCDay()]}) ${h<12?"오전":"오후"} ${h%12||12}:${String(d.getUTCMinutes()).padStart(2,"0")}`;
+}
 const linkCloseFormat = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -116,7 +119,7 @@ export default function SanjiSalesPage({ shipChoices=null, product, images, opti
     startMs && startMs > nowMs ? "upcoming" : endMs && endMs <= nowMs ? "ended" : "open";
   const soldout = demo || product.status !== "active" || product.stock === 0;
   const preview = saleState === "upcoming" && !soldout;
-  const opening = preview && startMs ? openingFormat.format(startMs) : "";
+  const opening = preview && startMs ? openingTime(startMs) : "";
   const discount =
     !scopedOffer && product.original_price && product.original_price > price
       ? Math.round((1 - price / product.original_price) * 100)
