@@ -7,7 +7,7 @@ import type { SiteKey } from '@/lib/sites';
 export class RefundError extends ApiError {
     constructor(message: string, status = 409) { super(statusErrorCode(status), message, status); }
 }
-type Order = {id:string;site:SiteKey;status:string;order_type:string;total_amount:number;shipping_fee:number|null;payment_key:string|null};
+type Order = {shipped_at?:string|null; delivered_at?:string|null; cancel_request_prev_status?:string|null; id:string;site:SiteKey;status:string;order_type:string;total_amount:number;shipping_fee:number|null;payment_key:string|null};
 type Operation = { source_key: string; order_id: string; amount: number; baseline: number; reason: string;
     payment_key: string | null; total: number; idempotency_key: string; status: string;
     actual_amount: number | null; first_sent_at: string | null; lease_until: string | null };

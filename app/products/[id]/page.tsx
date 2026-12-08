@@ -1,3 +1,4 @@
+import { loadShipDates } from "@/lib/ship-inventory";
 import { productMetadata, productSite } from "@/lib/product-seo";
 import ProductSearchSummary from "@/components/ProductSearchSummary";
 import shopPool from "@/lib/db-shop";
@@ -189,13 +190,14 @@ export default async function ProductDetailPage({
     redirect(`https://${SITES.sanjipick.host}/p/${encodeURIComponent(id)}${query.size ? "?"+query : ""}`);
   }
 
-  const [images, options, addons, reviews, reviewSummary, influencer] = await Promise.all([
+  const [images, options, addons, reviews, reviewSummary, influencer, shipChoices] = await Promise.all([
     getImages(id),
     getOptions(id),
     getAddons(id),
     getReviews(id),
     getReviewSummary(id),
     getInfluencer(inf),
+    loadShipDates(shopPool,id),
   ]);
 
   // 소속 인플루언서가 지정된 상품은 그 인플루언서의 링크로만 귀속
@@ -230,6 +232,7 @@ export default async function ProductDetailPage({
     <main className="min-h-screen" style={{ background: "var(--background)" }}>
       <Header />
       <ProductDetail
+        shipChoices={shipChoices}
         product={product}
         images={allImages}
         options={options}
@@ -245,9 +248,9 @@ export default async function ProductDetailPage({
         initialNowMs={nowMs}
         loggedIn={loggedIn}
       />
-      <ProductSearchSummary product={product} site="blendpick" options={options} />
+      <ProductSearchSummary scheduled={!!shipChoices} product={product} site="blendpick" options={options} />
       <div className={policyStyles.layout}>
-        <ProductPolicy shipping={shippingLabel(product)} schedule={expectedShipLabel(product.expected_ship_date)} />
+        <ProductPolicy shipping={shippingLabel(product)} schedule={shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date)} />
       </div>
     </main>
   );

@@ -30,7 +30,7 @@ export async function getOrders(userId: string, site: SiteKey, query?:AccountQue
           json_build_object(
             'product_id', oi.product_id,
             'product_name', oi.product_name,
-            'option_label', oi.option_label,
+            'option_label', oi.option_label, 'ship_date', to_jsonb(oi)->>'ship_date',
             'unit_price', oi.unit_price,
             'quantity', oi.quantity,
             'reviewed', EXISTS (SELECT 1 FROM reviews rv WHERE rv.order_id = o.id AND rv.product_id = oi.product_id)

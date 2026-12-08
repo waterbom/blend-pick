@@ -1,3 +1,4 @@
+import { shipLabel } from "@/lib/ship-dates";
 import {accountFilters,accountHref,ACCOUNT_STATUSES,type AccountQuery} from "@/lib/account-filters";
 import Link from "next/link";
 import CancelOrderButton from "@/components/CancelOrderButton";
@@ -63,7 +64,7 @@ export default function CustomerOrders({ orders, sanjiBase, query }: { query?:Ac
 
                     {/* 아이템 목록 */}
                     <div className="space-y-1.5 px-5 pt-4 mb-3">
-                      {order.items.map((item: { product_id: string; product_name: string; option_label: string | null; unit_price: number; quantity: number }, idx: number) => (
+                      {order.items.map((item: { product_id: string; product_name: string; ship_date?: string|null; option_label: string | null; unit_price: number; quantity: number }, idx: number) => (
                         <div key={idx} className="flex items-center justify-between">
                           <Link
                             href={item.product_id ? (sanjiBase !== undefined ? `${sanjiBase}/p/${item.product_id}` : `/products/${item.product_id}`) : "#orders"}
@@ -71,7 +72,8 @@ export default function CustomerOrders({ orders, sanjiBase, query }: { query?:Ac
                             style={{ color: "var(--text-primary)" }}
                           >
                             {item.product_name}
-                            {item.option_label && (
+                            {item.ship_date && <span className="block text-sm font-semibold">{shipLabel(item.ship_date)}</span>}
+                  {item.option_label && (
                               <span className="font-normal" style={{ color: "var(--text-muted)" }}> / {item.option_label}</span>
                             )}
                           </Link>

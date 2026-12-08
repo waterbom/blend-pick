@@ -9,6 +9,8 @@ import { productShippingFee, shippingLabel } from "@/lib/shipping";
 import ReviewSection, { type ReviewSummary } from "@/components/ReviewSection";
 import DsSelect from "@/components/DsSelect";
 import RollingWon from "@/components/RollingWon";
+import { useShipDates } from "@/components/ShipDatePicker";
+import type { ShipConfig } from "@/lib/ship-dates";
 import { expectedShipLabel } from "@/lib/checkout-draft";
 import { addGuestItems } from "@/lib/guest-cart";
 import { useSiteKey } from "@/components/SiteContext";
@@ -97,6 +99,7 @@ interface ProductAddon {
 }
 
 export default function ProductDetail({
+  shipChoices=null,
   product,
   images,
   options,
@@ -112,6 +115,7 @@ export default function ProductDetail({
   loggedIn = false,
   reviewSummary,
 }: {
+  shipChoices?: ShipConfig;
   product: Product;
   images: ProductImage[];
   options: ProductOption[];
@@ -169,11 +173,11 @@ export default function ProductDetail({
   // (서버가 준 시각 기준, 결제 승인 단계에서 서버가 한 번 더 검증하므로 기기 시계가 빨라도 안전)
   const [nowMs, setNowMs] = useState(() => initialNowMs ?? Date.now());
   useEffect(() => {
-    const hasSchedule = saleStartMs != null || saleEndMs != null;
+    const hasSchedule = !!shipChoices || saleStartMs != null || saleEndMs != null;
     if (!hasSchedule && siteKey !== "blendpick") return;
     const id = setInterval(() => setNowMs(Date.now()), hasSchedule ? 1000 : 60_000);
     return () => clearInterval(id);
-  }, [saleStartMs, saleEndMs, siteKey]);
+  }, [saleStartMs, saleEndMs, siteKey, shipChoices]);
   const saleState: "upcoming" | "open" | "ended" =
     product.status === "ended" || (saleEndMs != null && saleEndMs < nowMs)
       ? "ended"
@@ -246,8 +250,10 @@ export default function ProductDetail({
     return !o || optUnavailable(o);
   });
   const saleClosed = saleState !== "open"; // 오픈 전이거나 종료됨
+  const shippingDays = useShipDates(shipChoices,hasOptions
+    ? lines.map(l=>({...l,label:optById(l.optionId)?.value})) : [{optionId:null,qty:quantity}],nowMs);
   const canBuy =
-    product.status === "active" && !saleClosed && !isSoldout && (hasOptions ? lines.length > 0 && !anySelectedSoldout : true);
+    shippingDays.ready && product.status === "active" && !saleClosed && !isSoldout && (hasOptions ? lines.length > 0 && !anySelectedSoldout : true);
 
   // 옵션 셀렉트는 커스텀 DsSelect(버튼+상태 기반) — 기본 <select> 전용이던
   // iOS 뒤로가기 폼 복원(absorb) 대응이 원천적으로 불필요해져 함께 제거했다.
@@ -279,8 +285,8 @@ export default function ProductDetail({
     setCartError("");
     try {
       const payloads = hasOptions
-        ? lines.map((l) => ({ product_id: product.id, option_id: l.optionId, quantity: l.qty }))
-        : [{ product_id: product.id, option_id: null, quantity }];
+        ? lines.map((l) => ({ product_id: product.id, option_id: l.optionId, ship_date:shippingDays.get(l.optionId), quantity: l.qty }))
+        : [{ product_id: product.id, option_id: null, ship_date:shippingDays.get(null), quantity }];
       const result = await submitCartItems(payloads, body => fetch("/api/cart", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -314,7 +320,7 @@ export default function ProductDetail({
     if (!canBuy) return;
 
     // 추가옵션이 선택되지 않았고 옵션도 없는 단일상품 → 기존 단일 결제 흐름
-    if (addonCount === 0 && !hasOptions) {
+    if (addonCount === 0 && !hasOptions && !shipChoices) {
       router.push(buildCheckoutUrl(product.id, null, quantity, influencerId));
       return;
     }
@@ -342,6 +348,7 @@ export default function ProductDetail({
             ...base,
             stock: product.stock,
             option_id: o.id,
+            ship_date: shippingDays.get(o.id),
             option_name: o.name,
             option_value: o.value,
             extra_price: o.extra_price,
@@ -356,25 +363,28 @@ export default function ProductDetail({
           ...base,
           stock: product.stock,
           option_id: null,
+          ship_date: shippingDays.get(null),
           option_name: null,
           option_value: null,
           extra_price: null,
           quantity,
         }];
     // 추가옵션 items (product_id 없음, 고정가) — 옵션 상품은 어느 옵션에 붙는지 이름에 표기
-    const addonEntries: { addon: ProductAddon; qty: number; optionValue: string | null }[] = hasOptions
+    const addonEntries: { addon: ProductAddon; qty: number; parentOption: string|null; optionValue: string | null }[] = hasOptions
       ? lines.flatMap((l) =>
           picked(l.addons).map(([id, qty]) => ({
             addon: addonById(id)!,
             qty,
+            parentOption: l.optionId,
             optionValue: optById(l.optionId)?.value ?? null,
           }))
         )
-      : picked(soloAddons).map(([id, qty]) => ({ addon: addonById(id)!, qty, optionValue: null }));
-    const addonItems = addonEntries.map(({ addon: a, qty, optionValue }) => ({
+      : picked(soloAddons).map(([id, qty]) => ({ addon: addonById(id)!, qty, parentOption:null, optionValue: null }));
+    const addonItems = addonEntries.map(({ addon: a, qty, parentOption, optionValue }) => ({
       id: crypto.randomUUID(),
       product_id: null,
       is_addon: true,
+      parent_option_id:parentOption, ship_date:shippingDays.get(parentOption),
       name: `[추가] ${a.name}${optionValue ? ` — ${optionValue}` : ""}`,
       price: a.extra_price,
       ...base,
@@ -458,7 +468,7 @@ export default function ProductDetail({
             )}
           </div>
 
-          <p className="text-sm mt-3">{expectedShipLabel(product.expected_ship_date)}</p>
+          <p className="text-sm mt-3">{shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date)}</p>
           {/* 배송 */}
           <div className="py-3 mb-4 text-sm" style={{ borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)", color: "var(--text-secondary)" }}>
             {shippingLabel(product)}
@@ -608,6 +618,7 @@ export default function ProductDetail({
           )}
 
           {/* 합계 */}
+          {shippingDays.picker}
           {(itemsTotal > 0 && (hasOptions ? lines.length > 0 : true)) && (
             <div className="flex items-baseline justify-between mb-5 pt-1">
               <span className="text-sm" style={{ color: "var(--text-secondary)" }}>

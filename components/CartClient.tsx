@@ -7,12 +7,14 @@ import { shopUnitPrice } from "@/lib/shop-price";
 import { GuestMergeError,readGuestCart,writeGuestCart,removeGuestItems,mergeGuestCart, type GuestItem } from "@/lib/guest-cart";
 import { useSiteKey } from "@/components/SiteContext";
 import { optionText } from "@/lib/buyer-flow";
+import { shipLabel } from "@/lib/ship-dates";
 import { cartShippingFee } from "@/lib/shipping";
 
 interface CartItem {
   id: string;
   quantity: number;
   product_id: string;
+  ship_date?: string|null;
   name: string;
   brand: string;
   price: number;
@@ -147,6 +149,8 @@ export default function CartClient() {
               <div className="flex-1 min-w-0">
                 <p className="text-xs mb-0.5" style={{ color: "var(--text-muted)" }}>{item.brand}</p>
                 <p className="text-sm font-medium truncate" style={{ color: "var(--text-primary)" }}>{item.name}</p>
+                {isSoldout && item.ship_date && <Link className="text-sm underline" href={site==="sanjipick"?`/p/${item.product_id}`:`/products/${item.product_id}`}>수량·출고일 다시 선택</Link>}
+                {item.ship_date && <p className="text-sm font-semibold mt-1">{shipLabel(item.ship_date)}</p>}
                 {item.option_value && (
                   <p className="text-xs mt-0.5" style={{ color: "var(--accent)" }}>
                     {optionText(item.option_name,item.option_value)}

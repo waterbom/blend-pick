@@ -1,3 +1,4 @@
+import { reserveShipSlot } from "@/lib/ship-inventory";
 import { rollbackSafely, readJsonObject, apiErrorResponse } from '@/lib/api-errors';
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
@@ -35,7 +36,7 @@ export async function shopCheckout(req: NextRequest, kind: 'shop' | 'cart') {
         const user = token ? await verifyToken(token) : null, userId = user?.id ?? null;
         if (phoneVerifyOn() && !userId && !await isPhoneVerified(cookieStore.get('phone_verified')?.value, d.customerPhone || ''))
             throw new PurchaseError('비회원 주문은 휴대폰 인증이 필요합니다.', 403);
-        const items: CartAmountItem[] = kind === 'cart' ? (Array.isArray(d.items) ? d.items : []) : [{ product_id: d.productId, option_id: d.optionId, quantity: d.quantity, link_code: d.linkCode }];
+        const items: CartAmountItem[] = kind === 'cart' ? (Array.isArray(d.items) ? d.items : []) : [{ product_id: d.productId, option_id: d.optionId, ship_date:d.shipDate, quantity: d.quantity, link_code: d.linkCode }];
         if (!items.length || items.length > 100 || items.some(i => !i || typeof i !== 'object' || Array.isArray(i)))
             throw new PurchaseError('상품 목록을 확인해주세요.', 400);
         const cartIds: string[] = kind === 'cart' && d.fromCart !== false ? d.items.map((i: {
@@ -66,10 +67,12 @@ export async function shopCheckout(req: NextRequest, kind: 'shop' | 'cart') {
                 throw new PurchaseError('같은 결제가 처리 중입니다. 잠시 후 다시 확인해주세요.');
             const ids = [...new Set(items.filter(i => i.product_id && !i.is_addon).map(i => i.product_id))].sort();
             await c.query('SELECT id FROM products_shop WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE', [ids]);
-            const checked = kind === 'shop' ? await verifySingleAmount({ site, productId: d.productId, optionId: d.optionId, quantity: d.quantity, unitPrice: d.unitPrice, shippingCost: d.shippingCost, shippingZipcode:d.shippingZipcode, totalAmount: d.totalAmount, amount, linkCode: d.linkCode }, c) : await verifyCartAmount({ site, items, totalAmount: d.totalAmount, shippingCost: d.shippingCost, shippingZipcode:d.shippingZipcode, amount }, c);
+            const checked = kind === 'shop' ? await verifySingleAmount({ site, productId: d.productId, optionId: d.optionId, shipDate:d.shipDate, quantity: d.quantity, unitPrice: d.unitPrice, shippingCost: d.shippingCost, shippingZipcode:d.shippingZipcode, totalAmount: d.totalAmount, amount, linkCode: d.linkCode }, c) : await verifyCartAmount({ site, items, totalAmount: d.totalAmount, shippingCost: d.shippingCost, shippingZipcode:d.shippingZipcode, amount }, c);
             if (!checked.ok)
                 throw new PurchaseError(checked.error, 400);
             for (const i of checked.snapshots.filter(i => i.productId).sort((a, b) => a.productId!.localeCompare(b.productId!))) {
+                if (i.shipSlotId && !await reserveShipSlot(c,i.shipSlotId,i.quantity))
+                    throw new PurchaseError('출고일이 마감되었거나 잔여 수량이 부족합니다. 다시 선택해 주세요.');
                 const changed = await c.query(`UPDATE products_shop SET stock=CASE WHEN stock<0 THEN stock ELSE stock-$1 END,updated_at=NOW() WHERE id=$2 AND (stock<0 OR stock >= $1) RETURNING id`, [i.quantity, i.productId]);
                 if (!changed.rows.length)
                     throw new PurchaseError('재고가 변경되었습니다. 다시 확인해주세요.');

@@ -1,3 +1,4 @@
+import { shipLabel } from "@/lib/ship-dates";
 import { currentAdminSite } from "@/lib/admin-site";
 import { cookies } from "next/headers";
 import { redirect, notFound } from "next/navigation";
@@ -60,7 +61,7 @@ async function getOrder(id: string) {
           'id', oi.id,
           'product_id', oi.product_id,
           'product_name', oi.product_name,
-          'option_label', oi.option_label,
+          'option_label', oi.option_label, 'ship_date', to_jsonb(oi)->>'ship_date',
           'unit_price', oi.unit_price,
           'quantity', oi.quantity
         ) ORDER BY oi.id
@@ -174,7 +175,7 @@ export default async function OrderDetailPage({
           {order.items.map((item: {
             id: string;
             product_name: string;
-            option_label: string | null;
+            ship_date?: string|null; option_label: string | null;
             unit_price: number;
             quantity: number;
           }) => (
@@ -182,6 +183,7 @@ export default async function OrderDetailPage({
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-gray-800">{item.product_name}</p>
+                  {item.ship_date && <span className="block text-sm font-semibold">{shipLabel(item.ship_date)}</span>}
                   {item.option_label && (
                     <p className="text-xs text-gray-400 mt-0.5">옵션: {item.option_label}</p>
                   )}

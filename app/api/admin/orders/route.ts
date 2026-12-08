@@ -70,7 +70,7 @@ async function handleGET(req: Request) {
           'product_code', ps.product_code,
           'option_label', COALESCE(oi.option_label, po.value),
           'unit_price', oi.unit_price,
-          'quantity', oi.quantity, 'supplier_name', to_jsonb(ps)->>'supplier_name', 'expected_ship_date', to_jsonb(ps)->>'expected_ship_date'
+          'quantity', oi.quantity, 'supplier_name', to_jsonb(ps)->>'supplier_name', 'expected_ship_date', COALESCE(to_jsonb(oi)->>'ship_date',to_jsonb(ps)->>'expected_ship_date')
         ) ORDER BY (oi.product_id IS NULL), oi.id
       ) FILTER (WHERE oi.id IS NOT NULL),'[]'::json) AS items
     FROM orders o

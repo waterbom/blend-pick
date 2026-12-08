@@ -44,3 +44,12 @@ test('real xlsx download round trip keeps phone cells text and quantities numeri
   assert.deepEqual([sheet.F2.t,sheet.F2.v],['s','010-1234-5678']);assert.deepEqual([sheet.H2.t,sheet.H2.v],['s','010-9876-5432']);
   assert.deepEqual([sheet.N2.t,sheet.N2.v],['n',2]);assert.deepEqual([sheet.Q2.t,sheet.Q2.v],['n',23000]);assert.equal(sheet.J2.v,'01234');
 });
+
+test('date export isolates mixed orders after assigning stable supplier line numbers',()=>{
+ const o=fixture();
+ o.items[0].expected_ship_date='2026-12-09';o.items[1].expected_ship_date='2026-12-10';
+ const all=toOrderRows([o],false,true);
+ const day=toOrderRows([o],false,true,'2026-12-10');
+ assert.equal(day.length,1);assert.equal(day[0][20],'2026-12-10');
+ assert.equal(day[0][3],all[1][3]);assert.equal(day[0][13],1);
+});

@@ -1,6 +1,7 @@
 import shopPool from '@/lib/db-shop';
 import type { SiteKey } from '@/lib/sites';
 import { runRefund, RefundError } from '@/lib/refund-operation';
+import { releaseShipSlot } from "@/lib/ship-inventory";
 import { ApiError, apiErrorDetails, statusErrorCode } from '@/lib/api-errors';
 export type ShopCancelResult = {ok:true;alreadyCancelled?:true;requested?:true;refunded:boolean} | {ok:false;error:string;httpStatus:number};
 export async function cancelShopOrder(orderId:string,reason:string,opts:{deductShipping?:boolean;site?:SiteKey;customerRequest?:boolean;dispatchStopConfirmed?:boolean;requireCancelRequest?:boolean;adminName?:string}={}):Promise<ShopCancelResult> {
@@ -31,9 +32,11 @@ export async function cancelShopOrder(orderId:string,reason:string,opts:{deductS
             apply:async(c,o)=>{
                 if(o.status==='cancelled')return;
                 await c.query("UPDATE orders SET status='cancelled',cancelled_at=NOW(),updated_at=NOW(),refund_amount_unresolved=false WHERE id=$1",[orderId]);
-                const its=await c.query('SELECT product_id,option_id,quantity FROM order_items WHERE order_id=$1 AND product_id IS NOT NULL ORDER BY product_id,option_id',[orderId]);
+                const its=await c.query(`SELECT product_id,option_id,quantity,(to_jsonb(order_items)->>'ship_slot_id') AS ship_slot_id FROM order_items WHERE order_id=$1 AND product_id IS NOT NULL ORDER BY product_id,option_id`,[orderId]);
                 for(const i of its.rows){
                     await c.query('UPDATE products_shop SET stock=CASE WHEN stock<0 THEN stock ELSE stock+$1 END,updated_at=NOW() WHERE id=$2',[i.quantity,i.product_id]);
+                    const beforeShipping = !o.shipped_at && !o.delivered_at && ['paid','confirmed','preparing'].includes(o.status==='cancel_requested' ? o.cancel_request_prev_status||'' : o.status);
+                    if (beforeShipping && i.ship_slot_id) await releaseShipSlot(c,i.ship_slot_id,i.quantity);
                     if(i.option_id)await c.query('UPDATE product_options SET stock=CASE WHEN stock<0 THEN stock ELSE stock+$1 END WHERE id=$2',[i.quantity,i.option_id]);
                 }
             }});

@@ -4,6 +4,7 @@ import { useShippingQuote } from "@/lib/use-shipping-quote";
 import { commerceParams } from "@/lib/analytics";
 import { useMetaEvent } from "@/lib/use-meta-event";
 import ShippingQuoteSummary from "@/components/ShippingQuoteSummary";
+import { shipLabel, type ShipConfig } from "@/lib/ship-dates";
 import RequestedShipDate from "@/components/RequestedShipDate";
 import { earliestShipDate, shipDateError, shippingMemoWithDate, shipDateProducts } from "@/lib/requested-ship-date";
 import { validateBuyerName } from "@/lib/validate-name";
@@ -22,6 +23,9 @@ import DsSelect from "@/components/DsSelect";
 import RollingWon from "@/components/RollingWon";
 
 export interface CartItem {
+  ship_date?: string|null;
+  shipChoices?: ShipConfig;
+  parent_option_id?: string|null;
   expected_ship_date?:string|null;
   availableOptions?:{id:string;name:string;value:string;price:number;stock:number}[];
   id: string;
@@ -82,7 +86,9 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     shipDateFor: "",
     sameAsBuyer: false,
   });
-  const quoteItems=(checkoutData?.items||[]).map(i=>({product_id:i.product_id,option_id:i.option_id,quantity:i.quantity,price:i.price,is_addon:i.is_addon,name:i.name,link_code:i.link_code}));
+  const hasScheduledItems = checkoutData?.items.some(i=>!i.is_addon && !!i.ship_date);
+  const requestedDate = hasScheduledItems ? "" : form.requestedShipDate;
+  const quoteItems=(checkoutData?.items||[]).map(i=>({product_id:i.product_id,option_id:i.option_id,ship_date:i.ship_date,parent_option_id:i.parent_option_id,quantity:i.quantity,price:i.price,is_addon:i.is_addon,name:i.name,link_code:i.link_code}));
   const expectedGoods=(checkoutData?.items||[]).reduce((n,i)=>n+shopUnitPrice(i.price,i.extra_price,i.option_id!=null)*i.quantity,0);
   const delivery=useShippingQuote(quoteItems,form.shippingZipcode,expectedGoods);
   useMetaEvent("InitiateCheckout", "cart", commerceParams((checkoutData?.items || []).map(i => ({
@@ -118,7 +124,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
         if(result.items.some((i:any)=>i.unavailable))throw Error();
         const items=data.items.map(i=>i.is_addon?i:{...i,...result.items.find((r:any)=>r.id===i.id)});
         const next={...data,items};setCheckoutData(next);sessionStorage.setItem('cartCheckoutData',JSON.stringify(next));setCatalogReady(true);
-      }).catch(()=>{if(active)setCatalogError('현재 가격·재고를 확인하지 못했습니다. 장바구니나 상품 상세에서 다시 확인해주세요.');});
+      }).catch(()=>{if(active)setCatalogError('현재 가격·재고·출고일을 확인하지 못했습니다. 상품 상세에서 옵션과 출고일을 다시 선택해 주세요.');});
     }catch{setCatalogError('주문 정보를 불러오지 못했습니다. 장바구니에서 다시 주문해주세요.');}
     return()=>{active=false;};
   }, [router,initialData]);
@@ -126,13 +132,13 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     if(!draftReady)return;
     try{sessionStorage.setItem(CHECKOUT_DRAFT_KEY,JSON.stringify({at:Date.now(),form}));}catch{setDraftNotice('이 브라우저에서는 임시저장이 지원되지 않습니다.');}
   },[form,draftReady]);
-  async function editItem(item:CartItem,option_id:string|null,quantity:number){
+  async function editItem(item:CartItem,option_id:string|null,quantity:number,ship_date?:string|null){
     if(!checkoutData||editing||loading)return;
     setEditing(true);setCatalogError('');
     try{
-      const r=await fetch('/api/cart/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{...item,option_id,quantity}]})});
-      const d=await r.json();if(!r.ok||d.items?.[0]?.unavailable)throw Error('선택한 옵션의 판매 상태와 수량을 확인해주세요.');
-      const next={...checkoutData,items:checkoutData.items.map(i=>i.id===item.id?{...i,...d.items[0]}:i)};
+      const r=await fetch('/api/cart/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{...item,option_id,quantity,ship_date}]})});
+      const d=await r.json();if(!r.ok||d.items?.[0]?.unavailable)throw Error(ship_date?'출고일이 마감됐거나 수량이 부족합니다. 출고일을 다시 선택해 주세요.':'선택한 옵션의 판매 상태와 수량을 확인해주세요.');
+      const next={...checkoutData,items:checkoutData.items.map(i=>i.id===item.id?{...i,...d.items[0]}:i.is_addon && i.parent_option_id===item.option_id ? {...i,parent_option_id:option_id,ship_date}:i)};
       setCheckoutData(next);sessionStorage.setItem('cartCheckoutData',JSON.stringify(next));setDirtyItems(prev=>({...prev,[item.id]:false}));
     }catch(e){setCatalogError((e as Error).message);}finally{setEditing(false);}
   }
@@ -165,7 +171,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     if (!form.customerPhone) errs.customerPhone = "연락처를 입력해주세요.";
     if (phoneVerifyRequired && !phoneVerified) errs.phoneVerify = "비회원 주문은 휴대폰 인증 후 결제할 수 있어요.";
     if (!form.shippingAddress || !form.shippingZipcode) errs.shippingAddress = "주소 검색으로 배송지를 입력해주세요.";
-    const dateError = shipDateError(form.requestedShipDate, earliestShipDate(checkoutData.items));
+    const dateError = shipDateError(requestedDate, earliestShipDate(checkoutData.items));
     if (dateError) errs.requestedShipDate = dateError;
     if (!privacyAgreed) errs.privacy = "개인정보 수집·이용에 동의해주세요.";
     setErrors(errs);
@@ -199,7 +205,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
       shippingZipcode: form.shippingZipcode,
       shippingAddress: form.shippingAddress,
       shippingAddress2: form.shippingAddress2,
-      shippingMemo: shippingMemoWithDate(form.shippingMemo, form.requestedShipDate),
+      shippingMemo: shippingMemoWithDate(form.shippingMemo, requestedDate),
       orderName,
       isCartOrder: true,
     };
@@ -285,7 +291,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
                     <p className="text-xs" style={{ color: "var(--text-muted)" }}>{item.brand}</p>
                   )}
                   <p className="checkout-item-name" style={{ color: "var(--text-primary)" }}>{item.name}</p>
-                  {!item.is_addon&&<p className="text-xs">{expectedShipLabel(item.expected_ship_date)}</p>}
+                  {item.ship_date ? <p className="text-sm font-semibold">{shipLabel(item.ship_date)}</p> : !item.is_addon&&<p className="text-xs">{expectedShipLabel(item.expected_ship_date)}</p>}
                   {item.option_value && (
                     <p className="text-xs" style={{ color: "var(--accent)" }}>
                       {optionText(item.option_name, item.option_value)}
@@ -299,7 +305,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
                   </p>
                   <p className="text-xs" style={{ color: "var(--text-muted)" }}>수량 {item.quantity}</p>
                 </div>
-                  {!item.is_addon&&<CheckoutItemEditor key={`${item.id}:${item.option_id}:${item.quantity}`} item={item} onDirty={dirty=>{setDirtyItems(prev=>({...prev,[item.id]:dirty}));if(!dirty)setCatalogError('');}} disabled={editing||loading||!catalogReady} onApply={(option,q)=>editItem(item,option,q)}/>}
+                  {!item.is_addon&&<CheckoutItemEditor key={`${item.id}:${item.option_id}:${item.quantity}:${item.ship_date}`} item={item} onDirty={dirty=>{setDirtyItems(prev=>({...prev,[item.id]:dirty}));if(!dirty)setCatalogError('');}} disabled={editing||loading||!catalogReady} onApply={(option,q,date)=>editItem(item,option,q,date)}/>}
               </div>
             );
           })}
@@ -404,12 +410,12 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
             <label className="ds-label" htmlFor="checkout-address2">상세주소</label>
             <input id="checkout-address2" autoComplete="shipping address-line2" name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
-          <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate(checkoutData.items)}
+          {!hasScheduledItems && <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate(checkoutData.items)}
             error={errors.requestedShipDate || ""}
             onChange={requestedShipDate => {
               clearError("requestedShipDate");
               setForm(prev => ({ ...prev, requestedShipDate, shipDateFor: shipDateProducts(checkoutData.items) }));
-            }} />
+            }} />}
           <div>
             <label className="ds-label">배송 메모</label>
             <DsSelect

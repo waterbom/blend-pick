@@ -1,6 +1,11 @@
 SELECT pg_advisory_xact_lock(hashtext('blendpick-storefront-site-migration'));
 ALTER TABLE cart ADD COLUMN IF NOT EXISTS site text NOT NULL DEFAULT 'blendpick';
-CREATE UNIQUE INDEX IF NOT EXISTS cart_site_user_product_option_idx ON cart(site, user_id, product_id, option_id);
+ALTER TABLE cart ADD COLUMN IF NOT EXISTS ship_date date;
+-- Replace the previous key transactionally. NULL option lines are serialized by the cart lock.
+CREATE UNIQUE INDEX IF NOT EXISTS cart_site_product_day_idx ON cart
+  (site,user_id,product_id,option_id,COALESCE(ship_date, 'infinity'::date));
+DROP INDEX IF EXISTS cart_site_user_product_option_idx;
+
 CREATE INDEX IF NOT EXISTS cart_site_user_idx ON cart(site, user_id);
 DO $$ DECLARE legacy record; BEGIN
   FOR legacy IN SELECT c.conname FROM pg_constraint c

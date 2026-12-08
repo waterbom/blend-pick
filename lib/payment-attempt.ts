@@ -1,3 +1,4 @@
+import { releaseShipSlot } from "@/lib/ship-inventory";
 import { rollbackSafely, ApiError, type ApiErrorCode, statusErrorCode, reportApiError } from '@/lib/api-errors';
 import shopPool from "@/lib/db-shop";
 import type { SiteKey } from "@/lib/sites";
@@ -63,6 +64,7 @@ export async function purchaseResult(a: PaymentAttempt, method?: string) {
     }
     return { ok: true, orderNumber: a.snapshot.orderNumber, productName: a.snapshot.items[0]?.name, itemCount: a.snapshot.items.length, totalAmount: Number(a.amount), paymentMethod: method,
         ...(a.snapshot.orderType === 'extra' ? { amount: Number(a.amount), label: a.snapshot.items[0]?.name } : {}),
+        shipItems: a.snapshot.items.filter(i=>i.shipDate).map(i=>({name:i.name,option:i.optionLabel,quantity:i.quantity,date:i.shipDate})),
         pixelItems: a.snapshot.items.map(i => ({ id: i.productId || i.productRef || 'extra-payment', quantity: i.quantity, price: Number(i.unitPrice) })),
     }; }
 async function releaseReservation(a: PaymentAttempt) {
@@ -73,6 +75,7 @@ async function releaseReservation(a: PaymentAttempt) {
         if (lock.rows.length)
             for (const i of a.snapshot.items.filter(i => i.productId).sort((a, b) => a.productId!.localeCompare(b.productId!))) {
                 await c.query('UPDATE products_shop SET stock=CASE WHEN stock<0 THEN stock ELSE stock+$1 END,updated_at=NOW() WHERE id=$2', [i.quantity, i.productId]);
+                if (i.shipSlotId) await releaseShipSlot(c,i.shipSlotId,i.quantity);
                 if (i.optionId)
                     await c.query('UPDATE product_options SET stock=CASE WHEN stock<0 THEN stock ELSE stock+$1 END WHERE id=$2', [i.quantity, i.optionId]);
             }
@@ -103,9 +106,11 @@ async function finish(a: PaymentAttempt, method: string, approvedAt: string) {
  influencer_id,influencer_name,commission_rate,site,link_code,link_start_at,link_end_at,campaign_id)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'paid',$14,$15,$23,$24,$16,$17,$18,$19,$20,$21,$22,$25) RETURNING id`, [s.orderNumber, s.userId, s.buyerName, s.buyerPhone, s.buyerEmail, s.recipientName, s.recipientPhone, s.zipcode, s.address, s.detail, s.memo, a.amount, s.shipping, a.payment_key, normalizePaymentMethod(method), s.influencerId, s.influencerName, s.influencerId ? s.items[0]?.commissionRate : null, a.site, s.linkCode, s.linkStartAt, s.linkEndAt, approvedAt, s.orderType ?? 'shop', s.campaignId ?? null]);
         const id = order.rows[0].id;
-        for (const i of s.items)
-            await c.query(`INSERT INTO order_items(order_id,product_id,option_id,product_ref,product_name,option_label,unit_price,quantity,supply_price,commission_rate,tax_type)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [id, i.productId, i.optionId, i.productRef, i.name, i.optionLabel, i.unitPrice, i.quantity, i.supplyPrice, s.influencerId ? i.commissionRate : 0, i.taxType]);
+        for (const i of s.items) {
+            const line = await c.query(`INSERT INTO order_items(order_id,product_id,option_id,product_ref,product_name,option_label,unit_price,quantity,supply_price,commission_rate,tax_type)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, [id, i.productId, i.optionId, i.productRef, i.name, i.optionLabel, i.unitPrice, i.quantity, i.supplyPrice, s.influencerId ? i.commissionRate : 0, i.taxType]);
+            if (i.shipDate) await c.query("UPDATE order_items SET ship_date=$1,ship_slot_id=$2 WHERE id=$3",[i.shipDate,i.shipSlotId??null,line.rows[0].id]);
+        }
         if (s.userId && s.cartIds.length)
             await c.query('DELETE FROM cart WHERE id=ANY($1::uuid[]) AND user_id=$2 AND site=$3', [s.cartIds, s.userId, a.site]);
         await c.query("UPDATE payment_attempts SET status='completed',order_id=$2,provider_method=$3,lease_until=NULL,last_error=NULL,updated_at=NOW() WHERE payment_key=$1", [a.payment_key, id, method]);
@@ -133,6 +138,13 @@ export async function processPaymentAttempt(paymentKey: string, site: SiteKey, r
     const a = claim.rows[0] as PaymentAttempt;
     try {
         let p: Record<string, unknown> | null = null;
+        const dated = a.snapshot.items.some(i=>i.shipSlotId);
+        const expired = dated && Date.now()-new Date(a.created_at).getTime()>=15*60_000;
+        // Prepared means no approval request has left this service yet.
+        if (expired && a.status==="prepared") {
+            await releaseReservation(a);
+            throw new PurchaseError("결제 대기 시간이 지났습니다. 출고일을 다시 선택해 주세요.",400);
+        }
         if (recovery || a.status !== 'prepared') {
             const lookup = await provider('/' + encodeURIComponent(paymentKey));
             if (a.rejection_code && lookup.status === 404 && lookup.data.code === 'NOT_FOUND_PAYMENT') {
@@ -154,6 +166,16 @@ export async function processPaymentAttempt(paymentKey: string, site: SiteKey, r
                 await releaseReservation(a);
                 throw new PurchaseError('잘못된 요청입니다', 400);
             }
+            if (dated) {
+                const ids=[...new Set(a.snapshot.items.flatMap(i=>i.shipSlotId?[i.shipSlotId]:[]))];
+                const valid=await shopPool.query(`SELECT s.id FROM product_ship_slots s JOIN products_shop p ON p.id=s.product_id
+                    WHERE s.id=ANY($1::uuid[]) AND p.ship_dates_enabled AND s.listed AND s.state='selling'
+                      AND s.cutoff>clock_timestamp() AND s.ship_date>=(clock_timestamp() AT TIME ZONE 'Asia/Seoul')::date`,[ids]);
+                if(valid.rows.length!==ids.length){
+                    await releaseReservation(a);
+                    throw new PurchaseError("출고일이 마감됐습니다. 다시 선택해 주세요.",400);
+                }
+            }
             // Persist uncertain state before sending anything to PG, including a process crash during fetch.
             await shopPool.query("UPDATE payment_attempts SET status='confirming' WHERE payment_key=$1", [paymentKey]);
             const approved = await provider('/confirm', { paymentKey, orderId: a.provider_order_id, amount: Number(a.amount) }, 'confirm-' + paymentKey);
@@ -173,6 +195,10 @@ export async function processPaymentAttempt(paymentKey: string, site: SiteKey, r
             }
             else
                 p = approved.data;
+            if (dated && matches(a,p!) && ['CANCELED','ABORTED','EXPIRED'].includes(String(p!.status))) {
+                await releaseReservation(a);
+                throw new PurchaseError('결제가 취소되거나 만료되어 출고 수량을 복원했습니다.',400);
+            }
             if (!matches(a, p!) || p!.status !== 'DONE')
                 throw new PurchaseError('결제 금액 또는 완료 상태를 확인해야 합니다.');
         }
@@ -185,5 +211,19 @@ export async function processPaymentAttempt(paymentKey: string, site: SiteKey, r
         const info = reportApiError(failure, 'payment.confirm-or-recover');
         await shopPool.query(`UPDATE payment_attempts SET status='needs_review',lease_until=NULL,last_error=$2,updated_at=NOW() WHERE payment_key=$1 AND status NOT IN ('completed','failed')`, [paymentKey, `[${info.code}] ${info.message} (문의번호 ${info.requestId})`]).catch(error => { reportApiError(error, 'payment.recovery-record'); });
         throw failure;
+    }
+}
+
+// Recovery only queries the provider. It never submits a new approval.
+export async function reconcileDatedPayments() {
+    const {rows}=await shopPool.query(`SELECT payment_key,site FROM payment_attempts
+        WHERE status IN ('prepared','confirming','needs_review','approved')
+          AND created_at <= now()-interval '15 minutes'
+          AND (lease_until IS NULL OR lease_until<now())
+          AND jsonb_path_exists(snapshot::jsonb, '$.items[*].shipSlotId')
+        ORDER BY updated_at LIMIT 12`);
+    for (const a of rows) {
+        try { await processPaymentAttempt(a.payment_key,a.site,true); }
+        catch (error) { if (!(error instanceof PurchaseError)) reportApiError(error,"ship-date.recovery"); }
     }
 }

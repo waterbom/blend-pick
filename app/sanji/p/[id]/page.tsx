@@ -39,10 +39,11 @@ export default async function SanjiProductPage({
   if (id.startsWith("demo")) notFound();
   const [data, linkBase] = await Promise.all([loadSanjiSalesPage(id, inf, k), sanjiLinkBase()]);
   if (!data) notFound();
+  const { shipChoices }=data;
   return (
     <main className="sanji-storefront">
       <SanjiSalesPage {...data} kakaoUrl={SITES.sanjipick.kakaoUrl} linkBase={linkBase} />
-      <ProductSearchSummary product={{ ...data.product, name: sanjiOfferName(id, data.product.name) }} site="sanjipick" options={data.options} secret={k !== undefined} />
+      <ProductSearchSummary scheduled={!!shipChoices} product={{ ...data.product, name: sanjiOfferName(id, data.product.name) }} site="sanjipick" options={data.options} secret={k !== undefined} />
     </main>
   );
 }

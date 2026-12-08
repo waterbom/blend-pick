@@ -1,3 +1,4 @@
+import { loadShipDates } from "@/lib/ship-inventory";
 import shopPool from '@/lib/db-shop';
 import {quoteCartAmount} from '@/lib/order-amount';
 import {secretUnitPrice} from '@/lib/secret-link';
@@ -18,6 +19,6 @@ export async function resolveCartItem(item:any,site:SiteKey,db:Pick<typeof shopP
   const product=pr.rows[0];
   const options=opts.rows.filter(o=>o.is_active&&o.stock!==0).flatMap(o=>{const price=secretUnitPrice(product,o,!!result.linkCode);return price===null?[]:[{id:o.id,name:o.name,value:o.value,price,stock:o.stock}];});
   const selected=options.find(o=>o.id===item.option_id);
-  return {...product,id:item.id,quantity:item.quantity,option_id:item.option_id||null,option_name:selected?.name||null,option_value:selected?.value||null,
+  return {...product,ship_date:item.ship_date??null,shipChoices:item.ship_date?await loadShipDates(db,item.product_id):null,id:item.id,quantity:item.quantity,option_id:item.option_id||null,option_name:selected?.name||null,option_value:selected?.value||null,
     price:result.units[0],extra_price:item.option_id?result.units[0]:null,link_code:item.link_code||null,availableOptions:options};
 }

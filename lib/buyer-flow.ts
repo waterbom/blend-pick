@@ -12,7 +12,7 @@ export function internalReturnPath(path: string | null): string {
   } catch { return "/"; }
 }
 
-export type CartPayload = { product_id: string; option_id: string | null; quantity: number };
+export type CartPayload = { ship_date?: string | null; product_id: string; option_id: string | null; quantity: number };
 // Stop on the first failed item. Never automatically retry an uncertain write.
 export async function submitCartItems(items: CartPayload[], send: (item: CartPayload) => Promise<Response>) {
   let completed = 0;

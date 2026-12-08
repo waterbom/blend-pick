@@ -13,7 +13,7 @@ async function selectedExportOrders(site: string, ids: unknown) {
         throw new DispatchError('주문 선택을 확인해주세요.', 400);
     const { rows } = await shopPool.query(`SELECT o.*,
         EXISTS(SELECT 1 FROM refund_operations r WHERE r.order_id=o.id AND r.status NOT IN ('completed','rejected')) AS pending_refunds,
-        COALESCE((SELECT jsonb_agg(to_jsonb(oi) || jsonb_build_object('supplier_name',p.supplier_name,'expected_ship_date',p.expected_ship_date,'product_code',p.product_code) ORDER BY oi.id)
+        COALESCE((SELECT jsonb_agg(to_jsonb(oi) || jsonb_build_object('supplier_name',p.supplier_name,'expected_ship_date',COALESCE(to_jsonb(oi)->>'ship_date',to_char(p.expected_ship_date,'YYYY-MM-DD')),'product_code',p.product_code) ORDER BY oi.id)
           FROM order_items oi LEFT JOIN products_shop p ON p.id=oi.product_id WHERE oi.order_id=o.id),'[]'::jsonb) AS items
         FROM orders o WHERE o.site=$1 AND o.id=ANY($2::uuid[]) ORDER BY o.id`, [site, ids]);
     if (rows.length !== ids.length) throw new DispatchError('현재 사이트의 주문을 찾을 수 없습니다.', 404);
@@ -59,7 +59,7 @@ export async function confirmDispatch(site: string, key: unknown, ids: unknown) 
         const r = await c.query(`SELECT o.*,EXISTS(SELECT 1 FROM refund_operations r WHERE r.order_id=o.id AND r.status NOT IN ('completed','rejected')) AS pending_refunds FROM orders o WHERE o.id=ANY($1::uuid[]) AND o.site=$2 ORDER BY o.id FOR UPDATE OF o`, [orderIds, site]);
         if (r.rows.length !== orderIds.length)
             throw new DispatchError('현재 사이트의 주문을 찾을 수 없습니다.', 404);
-        const items = await c.query(`SELECT oi.*,p.product_code,p.supplier_name,to_char(p.expected_ship_date,'YYYY-MM-DD') AS expected_ship_date FROM order_items oi LEFT JOIN products_shop p ON p.id=oi.product_id WHERE oi.order_id=ANY($1::uuid[]) ORDER BY oi.order_id,(oi.product_id IS NULL),oi.id`, [orderIds]);
+        const items = await c.query(`SELECT oi.*,p.product_code,p.supplier_name,COALESCE(to_jsonb(oi)->>'ship_date',to_char(p.expected_ship_date,'YYYY-MM-DD')) AS expected_ship_date FROM order_items oi LEFT JOIN products_shop p ON p.id=oi.product_id WHERE oi.order_id=ANY($1::uuid[]) ORDER BY oi.order_id,(oi.product_id IS NULL),oi.id`, [orderIds]);
         const snapshot = r.rows.map(o => {
             const lines = items.rows.filter(i => i.order_id === o.id);
             const issues = dispatchIssues({ ...o, items: lines });

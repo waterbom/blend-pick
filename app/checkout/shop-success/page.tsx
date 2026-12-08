@@ -7,7 +7,9 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { trackPurchase } from "@/lib/analytics";
 
+import { shipLabel } from "@/lib/ship-dates";
 interface OrderResult {
+  shipItems?: {name:string;option:string|null;date:string;quantity:number}[];
   orderNumber: string;
   productName: string;
   totalAmount: number;
@@ -83,6 +85,9 @@ function ShopSuccessContent() {
       </div>
 
       <div className="space-y-3 text-sm mb-6" style={{ color: "var(--text-secondary)" }}>
+        {result.shipItems?.map((i,n)=><div key={n} className="text-left border-b pb-2">
+          <p>{i.name}{i.option && " / "+i.option} · {i.quantity}개</p><strong>{shipLabel(i.date)}</strong>
+        </div>)}
         <div className="flex justify-between">
           <span>주문번호</span>
           <span className="font-medium font-mono" style={{ color: "var(--text-primary)" }}>{result.orderNumber}</span>

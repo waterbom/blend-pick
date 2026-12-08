@@ -1,5 +1,6 @@
 "use client";
 
+import { shipLabel } from "@/lib/ship-dates";
 import { useState } from "react";
 import { useSiteKey } from "@/components/SiteContext";
 import PhoneVerifyField from "@/components/PhoneVerifyField";
@@ -22,7 +23,7 @@ interface LookupOrder {
   paid_date: string | null;
   check_in: string | null;
   check_out: string | null;
-  items: { name: string; option: string | null; qty: number }[] | null;
+  items: { ship_date?:string|null; name: string; option: string | null; qty: number }[] | null;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -136,6 +137,7 @@ export default function OrderLookupClient() {
                   {(o.items ?? []).map((it, i) => (
                     <p key={i} className="text-sm font-medium" style={{ color: "#1C2418" }}>
                       {it.name}
+                      {it.ship_date && <strong> · {shipLabel(it.ship_date)}</strong>}
                       {it.option && <span style={{ color: "#8B927F" }}> / {it.option}</span>}
                       {it.qty > 1 ? ` × ${it.qty}` : ""}
                     </p>

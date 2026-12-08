@@ -49,11 +49,11 @@ export default async function ShopCheckoutPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ optionId?: string; quantity?: string; inf?: string; k?: string }>;
+  searchParams: Promise<{ shipDate?: string; optionId?: string; quantity?: string; inf?: string; k?: string }>;
 }) {
   const { id } = await params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
-  const { optionId, quantity: qStr, inf, k } = await searchParams;
+  const { shipDate, optionId, quantity: qStr, inf, k } = await searchParams;
   const influencer = await getInfluencer(inf);
   const quantity = Math.max(1, parseInt(qStr ?? "1") || 1);
 
@@ -73,7 +73,7 @@ export default async function ShopCheckoutPage({
   const unitPrice = secretUnitPrice(product, option, linked);
   if (unitPrice === null) notFound();
   // 배송비 — 어드민 설정(무료/유료/조건부/건별) 전부 반영 (lib/shipping.ts)
-  const check = await quoteCartAmount({site:(await currentSite()).key,items:[{product_id:id,option_id:option?.id??null,quantity,link_code:linkCode}],totalAmount:0,shippingCost:0,amount:0});
+  const check = await quoteCartAmount({site:(await currentSite()).key,items:[{product_id:id,ship_date:shipDate,option_id:option?.id??null,quantity,link_code:linkCode}],totalAmount:0,shippingCost:0,amount:0});
   const shippingCost=check.ok?check.quote.shippingCost:0;
   const totalAmount=check.ok?check.quote.totalAmount:0;
   if (!check.ok) return (
@@ -100,6 +100,7 @@ export default async function ShopCheckoutPage({
         <ShopCheckoutClient
           influencerId={influencer?.id ?? null}
           linkCode={linkCode}
+          shipDate={shipDate}
           productId={product.id}
           productName={product.name}
           optionId={option?.id ?? null}

@@ -1,6 +1,7 @@
 import { SANJI_SCOPED_OFFER_IDS, sanjiOfferName, sanjiPriceBasis } from "@/lib/sanji-offer-copy";
 import { storefrontSale } from "@/lib/storefront-sale";
 import shopPool from "@/lib/db-shop";
+import { loadShipDates } from "@/lib/ship-inventory";
 import pool from "@/lib/db";
 import { SITES } from "@/lib/sites";
 import { cleanLinkCode, linkApplies, secretUnitPrice } from "@/lib/secret-link";
@@ -146,16 +147,16 @@ export async function getSanjiHomeReviews(limit = 8): Promise<SanjiHomeReview[]>
 }
 
 // link_code 는 서버에서 ?k= 대조용으로만 쓰고 화면(클라이언트)에는 절대 내려보내지 않는다 — loadSanjiSalesPage 가 떼어낸다
-export async function getSanjiProduct(id: string): Promise<(SanjiProduct & { link_code: string | null }) | null> {
+export async function getSanjiProduct(id: string): Promise<(SanjiProduct & { ship_dates_enabled?:boolean; link_code: string | null }) | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
   const r = await shopPool.query(
     `SELECT id, name, brand, category, description, price, original_price, stock, status,
             shipping_type, shipping_cost, free_shipping_threshold, per_unit_shipping_cost, island_shipping_cost, remote_zipcodes, installation_cost,
-            main_image, influencer_id, sale_start_at, sale_end_at, is_visible, link_price, link_code, link_start_at, link_end_at, to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date, to_jsonb(products_shop)->>'origin_country' AS origin_country
+            main_image, influencer_id, sale_start_at, sale_end_at, is_visible, link_price, link_code, link_start_at, link_end_at, (to_jsonb(products_shop)->>'ship_dates_enabled')::boolean AS ship_dates_enabled, to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date, to_jsonb(products_shop)->>'origin_country' AS origin_country
        FROM products_shop WHERE id = $1 AND category = ANY($2::text[])`,
     [id, SITES.sanjipick.categories]
   );
-  return (r.rows[0] as SanjiProduct & { link_code: string | null }) ?? null;
+  return (r.rows[0] as SanjiProduct & { ship_dates_enabled?:boolean; link_code: string | null }) ?? null;
 }
 
 export async function getSanjiImages(productId: string): Promise<string[]> {
@@ -238,13 +239,14 @@ export async function loadSanjiSalesPage(productId: string, inf?: string, k?: st
   const code = cleanLinkCode(k);
   const linked = linkApplies(row, code);
   if ((k !== undefined && !linked) || (k === undefined && row.is_visible === false)) return null;
-  const [images, options, reviews, stats, all, influencerId] = await Promise.all([
+  const [images, options, reviews, stats, all, influencerId, shipChoices] = await Promise.all([
     getSanjiImages(productId),
     getSanjiOptions(productId),
     getSanjiReviews(productId),
     getSanjiStats(productId),
     getSanjiProducts(),
     getInfluencerId(inf),
+    row.ship_dates_enabled ? loadShipDates(shopPool,productId) : null,
   ]);
   const { link_code, ...product } = row; // 코드는 화면에 내려보내지 않는다
   const attributed = influencerId && (!product.influencer_id || product.influencer_id === influencerId) ? influencerId : null;
@@ -258,6 +260,7 @@ export async function loadSanjiSalesPage(productId: string, inf?: string, k?: st
     product: linked ? {...product, price: resolvedOptions.length ? Math.min(...resolvedOptions.map(o=>o.extra_price)) : secretUnitPrice(row,null,true)!} : {...product, link_price: null, link_start_at: null, link_end_at: null},
     images: [...(product.main_image ? [product.main_image] : []), ...images],
     options: resolvedOptions.map(({link_price: _privatePrice, ...o})=>o),
+    shipChoices,
     recommendedOptionId,
     reviews,
     stats,

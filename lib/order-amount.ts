@@ -1,3 +1,4 @@
+import { isShipDay } from "@/lib/ship-dates";
 import { SITES, type SiteKey } from "@/lib/sites";
 import shopPool from "@/lib/db-shop";
 import { cartShippingBreakdown, type CartFeeItem } from "@/lib/shipping";
@@ -7,6 +8,8 @@ import { cleanLinkCode, linkApplies, secretUnitPrice, INVALID_LINK } from "@/lib
 // 계산 규칙은 상세·장바구니·결제 화면과 같은 함수(secretUnitPrice, cartShippingFee)를 쓴다.
 // 비밀링크(?k=) 결제는 상품의 link_code 와 코드가 맞을 때만 링크가(link_price)로 계산한다 — 틀린 코드·기간 외 요청은 차단.
 export interface VerifiedItem {
+    shipDate?: string;
+    shipSlotId?: string;
     productId: string | null;
     optionId: string | null;
     productRef: string | null;
@@ -39,6 +42,7 @@ interface ProductRow {
     supply_price: number | null;
     influencer_rate: number | null;
     tax_type: string | null;
+    ship_dates_enabled?: boolean;
     archived_at: string | null;
     sale_start_at: string | null;
     sale_end_at: string | null;
@@ -66,6 +70,8 @@ function addonBaseName(name: string): string {
     return name.replace(/^\[추가\]\s*/, "").split(" — ")[0].trim();
 }
 export interface CartAmountItem {
+    ship_date?: string | null;
+    parent_option_id?: string | null;
     product_id: string | null;
     option_id?: string | null;
     quantity: number;
@@ -101,6 +107,7 @@ async function calculateCartAmount(p:CartCalculation,db:Pick<typeof shopPool,"qu
     const productIds = [...new Set(mains.map((it) => it.product_id as string))];
     const [pr, or, ar] = await Promise.all([
         db.query(`SELECT id, name, category, status, stock, supply_price, influencer_rate, tax_type, archived_at, sale_start_at, sale_end_at, is_visible, link_start_at, link_end_at, price, link_price, link_code, shipping_type, shipping_cost, free_shipping_threshold, per_unit_shipping_cost,
+         (to_jsonb(products_shop)->>'ship_dates_enabled')::boolean AS ship_dates_enabled,
          to_jsonb(products_shop)->>'supplier_name' AS supplier_name, to_jsonb(products_shop)->>'release_address' AS release_address,
          to_jsonb(products_shop)->>'shipping_carrier' AS shipping_carrier, to_jsonb(products_shop)->>'island_shipping_cost' AS island_shipping_cost,
          to_jsonb(products_shop)->>'remote_zipcodes' AS remote_zipcodes, to_jsonb(products_shop)->>'installation_cost' AS installation_cost
@@ -127,6 +134,11 @@ async function calculateCartAmount(p:CartCalculation,db:Pick<typeof shopPool,"qu
                 }[] }),
     ]);
     const products = new Map((pr.rows as ProductRow[]).map((r) => [r.id, r]));
+    const scheduled = [...products.values()].filter(prod=>prod.ship_dates_enabled).map(prod=>prod.id);
+    const slots = scheduled.length ? (await db.query(`SELECT id, product_id, option_id, to_char(ship_date,'YYYY-MM-DD') AS day,
+        capacity-allocated AS remaining, state, cutoff <= clock_timestamp() OR ship_date < (clock_timestamp() AT TIME ZONE 'Asia/Seoul')::date AS closed
+        FROM product_ship_slots WHERE listed AND product_id=ANY($1::uuid[])`,[scheduled])).rows : [];
+    const requestedUnits = new Map<string,number>();
     const options = new Map((or.rows as {
         id: string;
         product_id: string;
@@ -175,6 +187,19 @@ async function calculateCartAmount(p:CartCalculation,db:Pick<typeof shopPool,"qu
             return { ok: false, error: MISMATCH, detail: "unavailable option" };
         if (!it.option_id && [...options.values()].some(o => o.product_id === prod.id && o.is_active))
             return { ok: false, error: MISMATCH, detail: "option required" };
+        let shipSlot: { shipDate?:string; shipSlotId?:string } = {};
+        if (prod.ship_dates_enabled) {
+            const slot = isShipDay(it.ship_date) && slots.find(s=>s.product_id===prod.id && s.option_id===(opt?.id??null) && s.day===it.ship_date);
+            if (!slot || slot.closed || slot.state==="closed")
+                return {ok:false,error:"출고일이 없거나 마감됐습니다. 상품에서 출고일을 다시 선택해 주세요.",detail:"invalid ship date"};
+            const count=(requestedUnits.get(slot.id)??0)+n(it.quantity);
+            if (slot.state!=="selling" || count>slot.remaining)
+                return {ok:false,error:"선택한 출고일의 수량이 부족합니다. 수량이나 출고일을 변경해 주세요.",detail:"ship date sold out"};
+            requestedUnits.set(slot.id,count);
+            shipSlot={shipDate:slot.day,shipSlotId:slot.id};
+        } else if (it.ship_date != null) {
+            return {ok:false,error:"출고일 설정이 변경됐습니다. 상품을 다시 선택해 주세요.",detail:"ship dates disabled"};
+        }
         channels.add(linked ? code! : "display");
         if (channels.size > 1)
             return { ok: false, error: "전시 상품과 비전시 상품, 서로 다른 비전시 링크는 각각 나누어 결제해주세요.", detail: "mixed sales channels" };
@@ -189,7 +214,7 @@ async function calculateCartAmount(p:CartCalculation,db:Pick<typeof shopPool,"qu
         prices.set(it, unit);
         names.set(it, prod.name);
         labels.set(it, opt?.value ?? null);
-        snapshots.set(it, { productId: prod.id, optionId: opt?.id ?? null, productRef: prod.id, name: prod.name, optionLabel: opt?.value ?? null, unitPrice: unit, quantity: n(it.quantity), supplyPrice: opt?.supply_price ?? prod.supply_price ?? null, commissionRate: prod.influencer_rate == null ? null : Number(prod.influencer_rate), taxType: prod.tax_type ?? null });
+        snapshots.set(it, { ...shipSlot, productId: prod.id, optionId: opt?.id ?? null, productRef: prod.id, name: prod.name, optionLabel: opt?.value ?? null, unitPrice: unit, quantity: n(it.quantity), supplyPrice: opt?.supply_price ?? prod.supply_price ?? null, commissionRate: prod.influencer_rate == null ? null : Number(prod.influencer_rate), taxType: prod.tax_type ?? null });
         expectedItems += unit * n(it.quantity);
         feeItems.push({ ...prod, product_id: prod.id, quantity: n(it.quantity), unit_price: unit });
     }
@@ -205,7 +230,10 @@ async function calculateCartAmount(p:CartCalculation,db:Pick<typeof shopPool,"qu
         names.set(it, `[추가] ${match.name}`);
         labels.set(it, null);
         const parent = products.get(match.product_id)!;
-        snapshots.set(it, { productId: null, optionId: null, productRef: parent.id, name: `[추가] ${match.name}`, optionLabel: null, unitPrice: n(match.extra_price), quantity: n(it.quantity), supplyPrice: match.supply_price ?? null, commissionRate: parent.influencer_rate == null ? null : Number(parent.influencer_rate), taxType: parent.tax_type ?? null });
+        const owner = mains.find(m=>m.product_id===parent.id && (m.option_id??null)===(it.parent_option_id??null));
+        const shipDate = owner && snapshots.get(owner)?.shipDate;
+        if (parent.ship_dates_enabled && !shipDate) return {ok:false,error:"추가 상품의 출고일을 확인해 주세요.",detail:"addon date"};
+        snapshots.set(it, { ...(shipDate ? {shipDate}:{}), productId: null, optionId: null, productRef: parent.id, name: `[추가] ${match.name}`, optionLabel: null, unitPrice: n(match.extra_price), quantity: n(it.quantity), supplyPrice: match.supply_price ?? null, commissionRate: parent.influencer_rate == null ? null : Number(parent.influencer_rate), taxType: parent.tax_type ?? null });
         expectedItems += n(match.extra_price) * n(it.quantity);
     }
     const installationItems:VerifiedItem[]=[];
@@ -234,6 +262,7 @@ async function calculateCartAmount(p:CartCalculation,db:Pick<typeof shopPool,"qu
 export async function verifySingleAmount(p: {
     site?: SiteKey;
     productId: unknown;
+    shipDate?: string | null;
     optionId?: unknown;
     quantity: unknown;
     unitPrice: unknown;
@@ -249,7 +278,7 @@ export async function verifySingleAmount(p: {
     const code = p.linkCode as string | null | undefined;
     const r = await verifyCartAmount({
         site: p.site, shippingZipcode:p.shippingZipcode,
-        items: [{ product_id: p.productId, option_id: optionId, quantity: n(p.quantity), link_code: code }],
+        items: [{ product_id: p.productId, option_id: optionId, ship_date:p.shipDate, quantity: n(p.quantity), link_code: code }],
         totalAmount: n(p.totalAmount) - n(p.shippingCost),
         shippingCost: p.shippingCost,
         amount: p.amount,
