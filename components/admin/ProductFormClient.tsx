@@ -1394,6 +1394,20 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
             <p className="text-xs text-gray-500">비전시 상품·비전시 링크는 검색에 포함하지 않습니다. 가격·재고는 저장된 값으로 갱신됩니다.</p>
           </section>;
         })()}
+        {step===4 && <section className="rounded-lg border border-[#e4e1d6] bg-[#faf9f5] p-4 text-sm leading-relaxed" aria-labelledby="product-publish-check">
+          <h2 id="product-publish-check" className="font-bold">판매 전 상품정보 체크리스트</h2>
+          <p className="mt-1">저장을 막지 않는 확인 항목이에요. 실제 포장이나 공급사 자료로 확인한 정보만 공개해 주세요.</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>{currentSiteKey === "sanjipick" || /^식품/.test(form.category) ? "원산지·중량·구성, 보관법·소비기한·알레르기 등 품목에 해당하는 정보를 확인했나요?" : "규격·재질·포함 구성, 제조·수입 정보와 해당하는 인증·A/S를 확인했나요?"}</li>
+            <li>대표 가격이 어느 옵션 기준인지, 상세 설명과 공유 제목이 같은 조건을 말하는지 확인했나요?</li>
+            <li>출고일, 일반 배송비, 지정 지역·설치비와 교환 문의 안내를 확인했나요?</li>
+          </ul>
+          <div className="mt-2 flex flex-wrap gap-x-4">
+            <button type="button" className="min-h-11 underline underline-offset-4" onClick={()=>setStep(0)}>상품 정보</button>
+            <button type="button" className="min-h-11 underline underline-offset-4" onClick={()=>setStep(1)}>가격·옵션</button>
+            <button type="button" className="min-h-11 underline underline-offset-4" onClick={()=>setStep(2)}>배송·반품</button>
+          </div>
+        </section>}
         {step===4&&<div className="border p-4 bg-white text-sm space-y-2"><strong>저장 전 확인</strong><p>{form.name||"상품명 미입력"} · {form.category||"분류 미선택"} · {Number(form.price).toLocaleString()}원</p><p>{manualStatus==="draft"?"판매 준비":manualStatus==="active"?"판매 허용":"판매 중지"} / {form.sale_type==="groupbuy"?"공동구매":"상시 판매"} / 비전시 링크 {useLink?"사용":"미사용"}</p><p>공급사: {form.supplier_name||"미지정"} · 출고 예정: {form.expected_ship_date||"미지정"}</p><p className="text-gray-500">기존 상품 복제 시 재고·가격·판매 기간을 다시 확인해주세요.</p></div>}
         {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
 

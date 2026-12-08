@@ -19,6 +19,7 @@ import { commerceParams, trackCartAdded } from "@/lib/analytics";
 import { useMetaEvent } from "@/lib/use-meta-event";
 import GroupbuyCalendar from "@/components/blend/GroupbuyCalendar";
 import calendarStyles from "@/components/blend/GroupbuyCalendar.module.css";
+import ShoppingHelpLinks from "@/components/ShoppingHelpLinks";
 import ProductHeading from "@/components/blend/ProductHeading";
 
 function buildCheckoutUrl(productId: string, optionId: string | null, quantity: number, influencerId?: string | null) {
@@ -452,6 +453,7 @@ export default function ProductDetail({
           </h1></>}
 
           {/* 가격 (기본가) — 할인율은 상품 목록과 같은 딥 그린 */}
+          {hasOptions && <p className="mb-1 text-xs" style={{ color: "var(--text-secondary)" }}>상품 표시가 · 선택한 구성의 가격은 옵션에서 확인</p>}
           <div className="flex items-end gap-2.5 mb-4 tnum">
             {discount && (
               <span className="text-xl font-extrabold mb-0.5" style={{ color: "#244B1F" }}>
@@ -473,6 +475,8 @@ export default function ProductDetail({
           <div className="py-3 mb-4 text-sm" style={{ borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)", color: "var(--text-secondary)" }}>
             {shippingLabel(product)}
           </div>
+
+          <ShoppingHelpLinks />
 
           {/* 옵션 선택 (드롭다운 → 다중 라인) */}
           {hasOptions && (

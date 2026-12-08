@@ -21,6 +21,8 @@ before(async () => {
     original_price integer DEFAULT 20000, stock integer DEFAULT 3,
     status text DEFAULT 'active', main_image text DEFAULT '/uploads/test.jpg',
     shipping_type text DEFAULT 'free', shipping_cost integer DEFAULT 0,
+    free_shipping_threshold integer, per_unit_shipping_cost integer, island_shipping_cost integer,
+    remote_zipcodes text, installation_cost integer,
     is_visible boolean DEFAULT true, sale_start_at timestamptz,
     sale_end_at timestamptz, created_at timestamptz DEFAULT NOW()
   )`);
@@ -154,4 +156,26 @@ test('catalog ended cards keep information links without purchase promotions whi
   assert.match(available, /BEST/);
   assert.match(available, /50%/);
   assert.match(available, /구매하기/);
+});
+
+test('collection puts the real upcoming section before archived products and avoids nonfunctional restock offers', async () => {
+  const { html } = await catalog();
+  assert.ok(html.indexOf('current-deals-title') < html.indexOf('곧 오픈하는 공구'));
+  assert.ok(html.indexOf('곧 오픈하는 공구') < html.indexOf('past-deals-title'));
+  assert.doesNotMatch(html, /재입고 알림 \(준비 중\)/);
+  const empty = await catalog('교육');
+  assert.match(empty.html, /지금 구매할 수 있는 공구가 없어요/);
+});
+test('catalog ships visible terms from the same configuration as product detail', async () => {
+  await db.exec("UPDATE products_shop SET shipping_type='conditional_free',shipping_cost=3500,free_shipping_threshold=100000,island_shipping_cost=3500,remote_zipcodes='63000-63644' WHERE id='live-1'");
+  try {
+    const { html } = await catalog();
+    const card = linkMarkup(html, '/products/live-1');
+    assert.match(card, /100,000원 이상 무료배송 \(미만 3,500원\) · 지정 지역 추가 3,500원/);
+    const home = await homeProps();
+    assert.match(home.products.find(p => p.id === 'live-1').shipping_label, /100,000원 이상 무료배송/);
+    assert.ok(!('remote_zipcodes' in home.products.find(p => p.id === 'live-1')));
+  } finally {
+    await db.exec("UPDATE products_shop SET shipping_type='free',shipping_cost=0,free_shipping_threshold=NULL,island_shipping_cost=NULL,remote_zipcodes=NULL WHERE id='live-1'");
+  }
 });

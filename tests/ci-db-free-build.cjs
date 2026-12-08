@@ -110,7 +110,8 @@ test('homepage passes normalized catalog data while preserving sale and tenant v
     return [product];
   });
   const props = p.homeProps(await p.home());
-  assert.deepEqual(props.products, [{ ...product, brand: '', price: 12900, original_price: 15000, stock: 3, shipping_cost: 3000 }]);
+  const { shipping_type, shipping_cost, ...publicProduct } = product;
+  assert.deepEqual(props.products, [{ ...publicProduct, brand: '', price: 12900, original_price: 15000, stock: 3, shipping_label: '배송비 3,000원' }]);
   assert.deepEqual(props.upcoming, [{ ...upcoming, brand: '' }]);
   assert.deepEqual(props.categories, ['식품', '리빙']);
   assert.deepEqual(props.topSellerIds, [product.id]);
