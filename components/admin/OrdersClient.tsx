@@ -22,7 +22,8 @@ interface OrderItem {
   option_label: string | null;
   unit_price: number;
   quantity: number;
-  supplier_name?: string | null; expected_ship_date?: string | null;
+  supplier_name?: string | null; expected_ship_date?: string | null; ship_date?: string | null;
+  product_ref?: string | null; parent_product_name?: string | null; dispatch_line_number?: string; first_order_line?: boolean;
 }
 
 export interface Order {
@@ -97,22 +98,24 @@ export function toOrderRows(orders: Order[], includeStatus = false, uniqueDispat
   for (const o of orders) {
     // 추가옵션 행도 상품명은 공구명(본상품)으로 통일하고, 추가상품 이름은 선택옵션 칸에
     // ("[추가] 손잡이 — 라벤더 440ml" → 선택옵션 "텀블러 실리콘 손잡이") — 업체 발주 양식 요청
-    const main = o.items.find((i) => i.product_id) ?? o.items[0];
-    const items = includeStatus && !o.items.length
-      ? [{ product_id: null, product_name: "상품 정보 없음", option_label: null, quantity: "", supplier_name: null, expected_ship_date: null }]
+    const mainById = new Map(o.items.filter(i => i.product_id).map(i => [i.product_id, i.product_name]));
+    const items: (Omit<OrderItem, "quantity" | "unit_price" | "product_code"> & {quantity: number | string})[] = includeStatus && !o.items.length
+      ? [{ id: "", product_id: null, product_name: "상품 정보 없음", option_label: null, quantity: "", supplier_name: null, expected_ship_date: null }]
       : o.items;
     const lineNumbers = dispatchLineNumbers(o.order_number, o.items);
     items.forEach((item, idx) => {
       // Assign stable dispatch line numbers before filtering a mixed-date order.
       if (shipDate && item.expected_ship_date?.slice(0,10)!==shipDate) return;
       const isAddon = !item.product_id;
+      const parentName = item.product_ref ? mainById.get(item.product_ref) ?? item.parent_product_name : undefined;
+      const first = item.first_order_line ?? idx === 0;
       const addr = [o.addr_address, o.addr_detail].filter(Boolean).join(" ");
       const d = new Date(o.created_at);
       rows.push([
         d.toLocaleString("ko-KR", { hour12: false }),
         d.toLocaleDateString("ko-KR"),
         d.toLocaleTimeString("ko-KR", { hour12: false, hour: "2-digit", minute: "2-digit" }),
-        uniqueDispatchNumbers ? lineNumbers[idx] : o.order_number,
+        uniqueDispatchNumbers ? item.dispatch_line_number ?? lineNumbers[idx] : o.order_number,
         o.buyer_name,
         formatPhone(o.buyer_phone),
         o.recipient_name ?? o.buyer_name,
@@ -120,16 +123,16 @@ export function toOrderRows(orders: Order[], includeStatus = false, uniqueDispat
         addr,
         o.addr_zipcode ?? "",
         deliveryMemoForLine(o.addr_memo ?? "", "ship_date" in item && !!item.ship_date),
-        isAddon ? (main?.product_name ?? item.product_name) : item.product_name,
+        isAddon ? (parentName ?? item.product_name) : item.product_name,
         isAddon
           ? item.product_name.replace(/^\[추가\]\s*/, "").replace(/\s*—[^—]*$/, "")
           : (item.option_label ?? ""),
         item.quantity,
         // 금액 3종은 주문 첫 행에만 — 상품 줄마다 반복하면 컬럼 합계가 실제보다 커진다
         // (판매금액 = 총결제 − 배송비. 각 컬럼 SUM이 그대로 전체 판매금액/배송비/결제액)
-        idx === 0 ? Number(o.total_amount) - Number(o.shipping_fee ?? 0) : "",
-        idx === 0 ? Number(o.shipping_fee ?? 0) : "",
-        idx === 0 ? Number(o.total_amount) : "",
+        first ? Number(o.total_amount) - Number(o.shipping_fee ?? 0) : "",
+        first ? Number(o.shipping_fee ?? 0) : "",
+        first ? Number(o.total_amount) : "",
         (o.sales_channel ?? (o.link_code?"non_display":"display")) === "non_display" ? "비전시" : "전시", o.link_code ?? "", item.supplier_name || "미지정", item.expected_ship_date?.slice(0,10) || "미지정",
         ...(includeStatus ? [STATUS_LABEL[o.status] || o.status] : []),
         ...(uniqueDispatchNumbers ? [o.order_number] : []),
@@ -155,6 +158,7 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
   const [acting, setActing] = useState(false);
   const [shipDate,setShipDate] = useState("");
   const [productFilter, setProductFilter] = useState("");
+  const [supplier, setSupplier] = useState("");
 
   async function loadBatches(){try{const r=await fetch("/api/admin/dispatches");const rows=await readApiJson(r);if(!r.ok||!Array.isArray(rows))throw Error(apiErrorMessage(rows,"발주 이력을 불러오지 못했습니다."));setBatches(rows);if(rows.some((b:{request_key:string})=>b.request_key===pendingDispatch.current?.key))pendingDispatch.current=null;}catch(e){setLoadError(apiErrorMessage(e, "발주 이력을 불러오지 못했습니다. 새로고침해주세요."));}}
   async function load(_status = "") {
@@ -168,7 +172,7 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
   useEffect(() => {if(sharedOrders){setOrders(sharedOrders);setLoading(false);setSelected(prev=>new Set([...prev].filter(id=>sharedOrders.some(o=>o.id===id && orderQueue(o)==="ready"))));}},[sharedOrders]);
   // 검색 — 주문번호·구매자·수령인·연락처·상품명·옵션·인플루언서 통합
   const [query, setQuery] = useState("");
-  useEffect(()=>{setSelected(new Set());},[queue,statusFilter,typeFilter,channelFilter,query,productFilter,shipDate,insight]);
+  useEffect(()=>{setSelected(new Set());},[queue,statusFilter,typeFilter,channelFilter,query,productFilter,shipDate,supplier,insight]);
   const siteOf = (o: Order) => o.site || "blendpick";
   const visibleOrders = useMemo(() => {
     let list =
@@ -180,10 +184,10 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
     if(statusFilter)list=list.filter(o=>o.status===statusFilter);
     if (siteFilter) list = list.filter((o) => siteOf(o) === siteFilter);
     if (channelFilter) list = list.filter(o=>(o.sales_channel ?? (o.link_code ? "non_display" : "display")) === channelFilter);
-    if (productFilter || shipDate) list=list.filter(o=>o.items.some(i=>
-      (!productFilter || i.product_name===productFilter) && (!shipDate || i.expected_ship_date?.slice(0,10)===shipDate)));
+    if (productFilter || shipDate || supplier) list=list.filter(o=>o.items.some(i=>
+      (!productFilter || i.product_name===productFilter) && (!supplier || i.supplier_name===supplier) && (!shipDate || i.expected_ship_date?.slice(0,10)===shipDate)));
     return list.filter(o => matchesOrderSearch(o, query));
-  }, [orders, typeFilter, siteFilter, query, channelFilter, queue, statusFilter, productFilter, shipDate, insight]);
+  }, [orders, typeFilter, siteFilter, query, channelFilter, queue, statusFilter, productFilter, shipDate, supplier, insight]);
   const scopedOrders = orders.filter(o => siteOf(o) === siteFilter);
   const selectedAction = selectionAction(visibleOrders, selected);
 
@@ -256,7 +260,7 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
     if (b.excluded?.length) alert(`출고 대상에서 ${b.excluded.length}건을 제외했습니다.\n${b.excluded.map(o=>`${o.order_number}: ${o.reason}`).join("\n")}`);
     if (!b.snapshot?.length) { alert("현재 출고 가능한 주문이 없습니다."); return; }
     const rows = toOrderRows(b.snapshot, false, true, shipDate);
-    if (!rows.length) { alert("선택한 출고일에 발주할 상품이 없습니다."); return; }
+    if (!rows.length) { alert("선택한 출고일·공급사에 발주할 상품이 없습니다."); return; }
     if (new Set(rows.map(row => row[3])).size !== rows.length) throw Error("발주번호가 중복되었습니다. 주문을 확인한 뒤 다시 다운로드해주세요.");
     await downloadXlsx(shipDate ? `출고_${shipDate}_${filename}` : filename, [...COLUMNS, "원주문번호"], rows, "발주");
   }
@@ -270,10 +274,10 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
     } catch(e) { alert(apiErrorMessage(e, "파일을 받지 못했습니다.")); }
   }
   async function downloadShipDate(){
-    if (!shipDate || !selected.size || acting) return;
+    if (!(shipDate || supplier) || !selected.size || acting) return;
     setActing(true);
     try {
-      const r=await fetch("/api/admin/dispatches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"download",orderIds:[...selected]})});
+      const r=await fetch("/api/admin/dispatches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"download",orderIds:[...selected],shipDate:shipDate||undefined,supplier:supplier||undefined})});
       const b=await readApiJson(r);
       if(!r.ok) throw Error(apiErrorMessage(b));
       await saveDispatchDownload(b,"공급사_발주.xlsx");
@@ -281,7 +285,7 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
     finally { setActing(false); }
   }
   async function downloadBatch(id:string){
-    try{const r=await fetch(`/api/admin/dispatches?id=${id}`);const b=await readApiJson(r);if(!r.ok)throw Error(apiErrorMessage(b));await saveDispatchDownload(b,`발주확정_${id.slice(0,8)}.xlsx`);}
+    try{const r=await fetch(`/api/admin/dispatches?id=${id}${shipDate ? "&shipDate="+encodeURIComponent(shipDate) : ""}${supplier ? "&supplier="+encodeURIComponent(supplier) : ""}`);const b=await readApiJson(r);if(!r.ok)throw Error(apiErrorMessage(b));await saveDispatchDownload(b,`발주확정_${id.slice(0,8)}.xlsx`);}
     catch(e){alert(apiErrorMessage(e, "파일을 받지 못했습니다. 발주 이력에서 다시 다운로드해주세요."));}
   }
   async function handleDispatch(){
@@ -334,18 +338,19 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
         <div className="ops-toolbar">
           <input aria-label="주문 검색" value={query} onChange={e=>setQuery(e.target.value)} placeholder="주문번호 · 이름 · 연락처 · 상품 검색" className="ops-search" />
           <label className="flex gap-2 items-center text-sm">출고일<input aria-label="출고일" type="date" value={shipDate} onChange={e=>{setShipDate(e.target.value);setQueue("history");setInsight(null);}}/></label>
+          <select aria-label="공급사" value={supplier} onChange={e=>{setSupplier(e.target.value);setQueue("history");setInsight(null);}}><option value="">공급사 전체</option>{[...new Set(scopedOrders.flatMap(o=>o.items.flatMap(i=>i.supplier_name?[i.supplier_name]:[])))].sort((a,b)=>a.localeCompare(b,"ko")).map(name=><option key={name}>{name}</option>)}</select>
           <select aria-label="상품별 주문" value={productFilter} onChange={e=>setProductFilter(e.target.value)}><option value="">상품 전체</option>{[...new Set(scopedOrders.flatMap(o=>o.items.map(i=>i.product_name)))].map(name=><option key={name}>{name}</option>)}</select>
           <select aria-label="처리 상태" value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setQueue("history");setInsight(null);}}><option value="">처리상태 전체</option>{Object.entries(STATUS_LABEL).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
           <select aria-label="판매 방식" value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="">판매방식 전체</option><option value="shop">일반 상품</option><option value="campaign">공동구매</option></select>
           <select aria-label="구매 구분" value={channelFilter} onChange={e=>setChannelFilter(e.target.value)}><option value="">구매구분 전체</option><option value="display">전시</option><option value="non_display">비전시</option></select>
-          {(query||productFilter||typeFilter||channelFilter||statusFilter||shipDate) && <button className="ops-text-button" onClick={()=>{setQuery("");setShipDate("");setProductFilter("");setTypeFilter("");setChannelFilter("");setStatusFilter("");setInsight(null);}}>검색 초기화</button>}
+          {(query||productFilter||typeFilter||channelFilter||statusFilter||shipDate||supplier) && <button className="ops-text-button" onClick={()=>{setQuery("");setShipDate("");setSupplier("");setProductFilter("");setTypeFilter("");setChannelFilter("");setStatusFilter("");setInsight(null);}}>검색 초기화</button>}
         </div>
         {loadError && <p role="alert" className="ops-error">{loadError}</p>}
         {<div className="ops-selection-bar" aria-live="polite">
           <span>{visibleOrders.length}건 표시{selected.size ? ` · ${selected.size}건 선택` : ' · 주문번호를 누르면 요약을 볼 수 있습니다'}</span>
           {actionButton()}
-          {shipDate&&visibleOrders.some(o=>selected.has(o.id)&&o.status==="preparing")&&<button disabled={acting} onClick={downloadShipDate} className="ops-button">{shipDate} 공급사 발주 엑셀 · 배송준비 건</button>}
-          {shipDate&&<small>엑셀에는 선택한 출고일의 상품만 포함됩니다. 발주 확정은 주문 단위로 처리됩니다.</small>}
+          {(shipDate||supplier)&&visibleOrders.some(o=>selected.has(o.id)&&o.status==="preparing")&&<button disabled={acting} onClick={downloadShipDate} className="ops-button">{shipDate} {supplier} 발주 엑셀 · 배송준비 건</button>}
+          {(shipDate||supplier)&&<small>발주 엑셀에는 선택한 출고일·공급사의 상품만 포함됩니다. {supplier && "공급사별 파일에서는 주문 전체 금액을 제외합니다. "}발주 확정과 송장 상태는 주문 단위입니다.</small>}
           {selected.size>0 && <button onClick={handleDownloadOnly} disabled={acting} className="ops-button">선택 주문 목록 다운로드</button>}
           {selectedAction==='mixed' && <span className="ops-warning">일괄 처리는 같은 처리 단계의 주문만 선택해주세요.</span>}
         </div>}
@@ -358,7 +363,7 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
             return <tr key={o.id} data-selected={selected.has(o.id)}>
               <td><input type="checkbox" aria-label={`${o.order_number} 선택`} checked={selected.has(o.id)} onChange={()=>toggleOrder(o.id)}/></td>
               <td><OrderQuickView order={o}/><time dateTime={o.created_at} className="ops-meta">{new Date(o.created_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'})}</time></td>
-              <td>{o.items.length ? o.items.filter(it=>!shipDate||it.expected_ship_date?.slice(0,10)===shipDate).map((it,i)=><div key={it.id||i} className="ops-order-item"><strong>{it.product_name}</strong><span className="ops-meta">{it.option_label||'기본 구성'} · {it.quantity}개{it.expected_ship_date && <strong className={shipDate===it.expected_ship_date?"text-green-800":""}> · {it.expected_ship_date} 출고</strong>}{it.supplier_name ? ` · ${it.supplier_name}` : ''}</span></div>):<span className="ops-warning">상품 정보 없음</span>}</td>
+              <td>{o.items.length ? o.items.filter(it=>(!shipDate||it.expected_ship_date?.slice(0,10)===shipDate)&&(!supplier||it.supplier_name===supplier)).map((it,i)=><div key={it.id||i} className="ops-order-item"><strong>{it.product_name}</strong><span className="ops-meta">{it.option_label||'기본 구성'} · {it.quantity}개{it.expected_ship_date && <strong className={shipDate===it.expected_ship_date?"text-green-800":""}> · {it.expected_ship_date} 출고</strong>}{it.supplier_name ? ` · ${it.supplier_name}` : ''}</span></div>):<span className="ops-warning">상품 정보 없음</span>}</td>
               <td><strong>{o.buyer_name}</strong><span className="ops-meta">{formatPhone(o.buyer_phone)}</span>{((o.recipient_name && o.recipient_name!==o.buyer_name)||(o.recipient_phone && o.recipient_phone!==o.buyer_phone))&&<span className="ops-meta">수령 {o.recipient_name||o.buyer_name} · {formatPhone(o.recipient_phone||o.buyer_phone)}</span>}</td>
               <td className="ops-nowrap"><strong>{Number(o.total_amount).toLocaleString()}원</strong><span className="ops-meta">{isCampaign(o)?'공동구매':'일반 상품'} · {(o.sales_channel??(o.link_code?'non_display':'display'))==='non_display'?'비전시':'전시'}</span>{o.influencer_name&&<span className="ops-meta">@{o.influencer_name}</span>}</td>
               <td><span className={`ops-status ${STATUS_STYLE[o.status]||'bg-gray-100 text-gray-500'}`}>{STATUS_LABEL[o.status]||o.status}</span>{needsCheck&&<p className="ops-warning">{dispatchIssues(o).join(' · ')}</p>}{orderQueue(o)==='ready'&&<span className="ops-meta">발주 가능</span>}</td>

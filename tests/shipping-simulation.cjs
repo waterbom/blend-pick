@@ -80,3 +80,30 @@ test('S9 shipment table renders exact invoice and carrier label',()=>{
  const html=renderToStaticMarkup(React.createElement(OrderTable,{orders:[{id:'preview',site:'sanjipick',order_number:'TEST10',created_at:'2026-09-09',items:[],total_amount:10000,tracking_company:'04',tracking_number:invoice}],loading:false,selected:new Set(),onToggle:()=>{},onToggleAll:()=>{},showTracking:true,emptyText:'없음'}));
  assert(html.includes(invoice+'</span>'));assert(html.includes('CJ대한통운'));
 });
+
+test('S10 date-and-supplier dispatch Excel scopes same-SKU dates and resolves an add-on by actual parent', async()=>{
+  await product(1); await product(2); await order(10,100000,'preparing',null);
+  await query('ALTER TABLE order_items ADD COLUMN IF NOT EXISTS ship_date date');
+  await db.exec("ALTER TABLE products_shop ADD COLUMN IF NOT EXISTS supplier_name text; ALTER TABLE products_shop ADD COLUMN IF NOT EXISTS expected_ship_date date;");
+  await query("UPDATE products_shop SET supplier_name = CASE WHEN id=$1 THEN '공급 A' ELSE '공급 B' END, expected_ship_date='2026-12-01'",[id(1)]);
+  for (const [line,productId,parent,name,qty,date] of [
+    [101,1,1,'A 상품',2,'2026-12-09'], [102,1,1,'A 상품',1,'2026-12-12'],
+    [103,2,2,'B 상품',1,'2026-12-09'], [104,null,2,'[추가] B 구성품 — 기본',1,'2026-12-09'],
+  ]) await query('INSERT INTO order_items(id,order_id,product_id,product_ref,product_name,quantity,ship_date) VALUES($1,$2,$3,$4,$5,$6,$7)',[id(line),id(10),productId===null?null:id(productId),id(parent),name,qty,date]);
+  const dispatch=api('admin/dispatches'), get=(condition)=>dispatch.POST(req('/x','POST',{action:'download',orderIds:[id(10)],...condition}));
+  const first=(await (await get({shipDate:'2026-12-09',supplier:'공급 A'})).json()).snapshot[0];
+  const second=(await (await get({shipDate:'2026-12-12',supplier:'공급 A'})).json()).snapshot[0];
+  assert.equal(first.total_amount,null);
+  assert.deepEqual(first.items.map(i=>[i.quantity,i.dispatch_line_number]),[[2,'ORDER10-L001']]);
+  assert.deepEqual(second.items.map(i=>[i.quantity,i.dispatch_line_number]),[[1,'ORDER10-L002']]);
+  const other=(await (await get({shipDate:'2026-12-09',supplier:'공급 B'})).json()).snapshot;
+  const {toOrderRows}=load('components/admin/OrdersClient.tsx',mocks);
+  const excel=toOrderRows(other,false,true,'2026-12-09');
+  assert.deepEqual(excel.map(r=>[r[3],r[11],r[12],r[16],r[19]]),[
+    ['ORDER10-L003','B 상품','','','공급 B'],['ORDER10-L004','B 상품','B 구성품','','공급 B'],
+  ]);
+  assert.equal((await get({shipDate:'2026-02-30'})).status,400);
+  const wrong=(await (await get({shipDate:'2026-12-12',supplier:'공급 B'})).json());
+  assert.deepEqual(wrong.snapshot,[]); assert.equal(wrong.excluded.length,1);
+  assert.equal((await query('SELECT status FROM orders')).rows[0].status,'preparing');
+});

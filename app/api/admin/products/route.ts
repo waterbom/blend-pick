@@ -1,3 +1,4 @@
+import { parseProductFacts } from "@/lib/product-facts";
 import { rollbackSafely, withApiErrors, readJsonObject, reportApiError, apiErrorResponse } from '@/lib/api-errors';
 import { saveProductLogistics } from "@/lib/product-logistics";
 import { NextResponse } from "next/server";
@@ -34,6 +35,8 @@ async function handlePOST(req: Request) {
     if (!admin)
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const body = await readJsonObject(req);
+    const productFacts = parseProductFacts(body.product_facts);
+    if (productFacts.error) return NextResponse.json({ error: productFacts.error }, { status: 400 });
     const linkError = linkSettingsError(body);
     if (linkError)
         return NextResponse.json({ error: linkError }, { status: 400 });
@@ -122,6 +125,9 @@ async function handlePOST(req: Request) {
             linkPrice,
         ]);
         const productId = result.rows[0].id;
+        if (productFacts.value) {
+            await client.query("UPDATE products_shop SET product_facts=$1::jsonb WHERE id=$2", [productFacts.value, productId]);
+        }
         const codeResult = await client.query(`SELECT COALESCE(MAX(CAST(SUBSTRING(product_code FROM 2) AS INTEGER)), 0) + 1 AS next_num
        FROM products_shop WHERE product_code ~ '^P[0-9]+$'`);
         const nextCode = "P" + String(codeResult.rows[0].next_num).padStart(3, "0");

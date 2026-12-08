@@ -1,3 +1,4 @@
+import { parseProductFacts } from "@/lib/product-facts";
 import { loadShipDates } from "@/lib/ship-inventory";
 import { productMetadata, productSite } from "@/lib/product-seo";
 import ProductSearchSummary from "@/components/ProductSearchSummary";
@@ -26,6 +27,7 @@ async function getInfluencer(inf?: string): Promise<{ id: string; name: string }
 
 interface Product {
   origin_country?:string|null;
+  product_facts?: unknown;
   expected_ship_date?:string|null;
   id: string;
   name: string;
@@ -96,11 +98,12 @@ async function getProduct(id: string) {
   const result = await shopPool.query(
     `SELECT id, name, brand, category, description, price, original_price,
             stock, status, shipping_type, shipping_cost, free_shipping_threshold, per_unit_shipping_cost, island_shipping_cost, remote_zipcodes, installation_cost, main_image, addon_multi,
-            influencer_id, sale_start_at, sale_end_at, is_visible, to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date, to_jsonb(products_shop)->>'origin_country' AS origin_country
+            influencer_id, sale_start_at, sale_end_at, is_visible, to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date, to_jsonb(products_shop)->>'origin_country' AS origin_country, to_jsonb(products_shop)->'product_facts' AS product_facts
      FROM products_shop WHERE id = $1 AND is_visible = true AND status IN ('active', 'soldout', 'ended')`,
     [id]
   );
-  return result.rows[0] as Product | undefined;
+  const product = result.rows[0] as Product | undefined;
+  return product ? { ...product, product_facts: parseProductFacts(product.product_facts).value } : undefined;
 }
 
 async function getImages(productId: string) {

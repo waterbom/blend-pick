@@ -1,3 +1,4 @@
+import { parseProductFacts } from "@/lib/product-facts";
 import {padoPreviewHold} from "@/lib/sanji-offer-copy";
 import { SANJI_SCOPED_OFFER_IDS, sanjiOfferName, sanjiPriceBasis } from "@/lib/sanji-offer-copy";
 import { storefrontSale } from "@/lib/storefront-sale";
@@ -11,6 +12,7 @@ import { cleanLinkCode, linkApplies, secretUnitPrice } from "@/lib/secret-link";
 // 루트(/)는 가장 최근 등록된 산지픽 상품을 곧바로 판매 페이지로 보여주고, 나머지는 "함께 본 상품"으로 깔린다.
 
 export interface SanjiProduct {
+  product_facts?: unknown;
   expected_ship_date?:string|null;
   id: string;
   name: string;
@@ -153,11 +155,12 @@ export async function getSanjiProduct(id: string): Promise<(SanjiProduct & { shi
   const r = await shopPool.query(
     `SELECT id, name, brand, category, description, price, original_price, stock, status,
             shipping_type, shipping_cost, free_shipping_threshold, per_unit_shipping_cost, island_shipping_cost, remote_zipcodes, installation_cost,
-            main_image, influencer_id, sale_start_at, sale_end_at, is_visible, link_price, link_code, link_start_at, link_end_at, (to_jsonb(products_shop)->>'ship_dates_enabled')::boolean AS ship_dates_enabled, to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date, to_jsonb(products_shop)->>'origin_country' AS origin_country
+            main_image, influencer_id, sale_start_at, sale_end_at, is_visible, link_price, link_code, link_start_at, link_end_at, (to_jsonb(products_shop)->>'ship_dates_enabled')::boolean AS ship_dates_enabled, to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date, to_jsonb(products_shop)->>'origin_country' AS origin_country, to_jsonb(products_shop)->'product_facts' AS product_facts
        FROM products_shop WHERE id = $1 AND category = ANY($2::text[])`,
     [id, SITES.sanjipick.categories]
   );
-  return (r.rows[0] as SanjiProduct & { ship_dates_enabled?:boolean; link_code: string | null }) ?? null;
+  const product = r.rows[0] as (SanjiProduct & { ship_dates_enabled?:boolean; link_code: string | null }) | undefined;
+  return product ? { ...product, product_facts: parseProductFacts(product.product_facts).value } : null;
 }
 
 export async function getSanjiImages(productId: string): Promise<string[]> {

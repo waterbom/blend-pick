@@ -19,6 +19,7 @@ import { commerceParams, trackCartAdded } from "@/lib/analytics";
 import { useMetaEvent } from "@/lib/use-meta-event";
 import GroupbuyCalendar from "@/components/blend/GroupbuyCalendar";
 import calendarStyles from "@/components/blend/GroupbuyCalendar.module.css";
+import ProductFactsCard from "@/components/ProductFactsCard";
 import ShoppingHelpLinks from "@/components/ShoppingHelpLinks";
 import ProductHeading from "@/components/blend/ProductHeading";
 
@@ -30,6 +31,7 @@ function buildCheckoutUrl(productId: string, optionId: string | null, quantity: 
 }
 
 interface Product {
+  product_facts?: unknown;
   expected_ship_date?:string|null;
   id: string;
   name: string;
@@ -476,6 +478,7 @@ export default function ProductDetail({
             {shippingLabel(product)}
           </div>
 
+          <ProductFactsCard facts={product.product_facts} />
           <ShoppingHelpLinks />
 
           {/* 옵션 선택 (드롭다운 → 다중 라인) */}

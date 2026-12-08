@@ -65,7 +65,7 @@ async function handleGET(req: Request) {
       COALESCE(json_agg(
         json_build_object(
           'id', oi.id,
-          'product_id', oi.product_id,
+          'product_id', oi.product_id, 'product_ref', to_jsonb(oi)->>'product_ref', 'parent_product_name', ps.name, 'ship_date', to_jsonb(oi)->>'ship_date',
           'product_name', oi.product_name,
           'product_code', ps.product_code,
           'option_label', COALESCE(oi.option_label, po.value),
@@ -75,7 +75,7 @@ async function handleGET(req: Request) {
       ) FILTER (WHERE oi.id IS NOT NULL),'[]'::json) AS items
     FROM orders o
     LEFT JOIN order_items oi ON oi.order_id = o.id
-    LEFT JOIN products_shop ps ON ps.id = oi.product_id
+    LEFT JOIN products_shop ps ON ps.id = COALESCE(oi.product_id,NULLIF(to_jsonb(oi)->>'product_ref','')::uuid)
     LEFT JOIN product_options po ON po.id = oi.option_id
     ${where}
     GROUP BY o.id
