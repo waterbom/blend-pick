@@ -39,19 +39,19 @@ test('Cycle 2: isolated PostgreSQL booking/payment lifecycle (no live PG or gate
  await t.test('partial refund closes reservation, retains fee and frees room',async()=>{const r=await api.reserve(await request('2026-09-23'),owner);await api.confirm(confirmation(r),owner);const cancelled=await api.cancel(r.id,200000,'테스트 부분 환불');assert.equal(cancelled.status,'cancelled');assert.equal(cancelled.refundAmount,200000);const a=await api.admin();assert.equal(Number(a.totals.retained_amount),r.amount-200000);});
  await t.test('zero-refund cancellation performs no gateway call and frees room',async()=>{const r=await api.reserve(await request('2026-09-24'),owner);await api.confirm(confirmation(r),owner);const calls=cancelCalls;assert.equal((await api.cancel(r.id,0,'테스트 노쇼 취소')).status,'cancelled');assert.equal(cancelCalls,calls);assert.ok(await api.getQuote({checkIn:'2026-09-24',checkOut:'2026-09-25',guests:6,bbq:false}));});
  await t.test('SQL unique occupancy prevents double allocation even outside application',async()=>{await assert.rejects(db.query('INSERT INTO dangung_occupancy(day,reservation_id) SELECT day,reservation_id FROM dangung_occupancy LIMIT 1'));});
- await t.test('infants and equal-price options persist through payment/refund; changed replay rejected',async()=>{
+ await t.test('infants and BBQ selection persist through payment/refund; changed replay rejected',async()=>{
  const {APPROVED_SETTINGS}=require('../lib/dangung-policy.cjs');
  await api.settings({...config,...APPROVED_SETTINGS});
- const req=await request('2026-10-01',{checkOut:'2026-10-03',guests:8,infants:2,bbq:true,monitor:true});
+ const req=await request('2026-10-01',{checkOut:'2026-10-03',guests:8,infants:2,bbq:true,monitor:false});
  const r=await api.reserve(req,owner);
- assert.equal(r.quote.extra,40000);assert.equal(r.quote.bbq,50000);assert.equal(r.quote.monitor,50000);
+ assert.equal(r.quote.extra,40000);assert.equal(r.quote.bbq,50000);assert.equal(r.quote.monitor,0);
  assert.equal(r.infants,2);assert.equal((await api.reserve(req,owner)).id,r.id);
  await assert.rejects(api.reserve({...req,infants:3},owner));
- const paid=await api.confirm(confirmation(r),owner);assert.equal(paid.quote.monitor,50000);
- const entry=(await api.admin()).reservations.find(x=>x.id===r.id);assert.equal(entry.quote.infants,2);assert.equal(entry.quote.selectedOptions.monitor,true);
+ const paid=await api.confirm(confirmation(r),owner);assert.equal(paid.quote.monitor,0);
+ const entry=(await api.admin()).reservations.find(x=>x.id===r.id);assert.equal(entry.quote.infants,2);assert.equal(entry.quote.selectedOptions.monitor,false);
  const refund=await api.cancel(r.id,r.amount,'새 옵션 테스트 전액 환불');assert.equal(refund.refundAmount,r.amount);
  const onlyBbq=await request('2026-10-04',{bbq:true,monitor:false});await api.reserve(onlyBbq,other);
- await assert.rejects(api.reserve({...onlyBbq,bbq:false,monitor:true},other)); // Same total, different option.
+ await assert.rejects(api.reserve({...onlyBbq,bbq:false,monitor:true},other)); // A retry cannot replace the originally selected option.
  await api.settings({...config,...APPROVED_SETTINGS,refundTerms:'이후 변경한 규정이며 이전 예약에는 반영되지 않습니다.'});
  assert.equal((await api.status(r.id,owner)).quote.refundTerms,APPROVED_SETTINGS.refundTerms);
 });
@@ -81,12 +81,12 @@ test('Cycle 2: isolated PostgreSQL booking/payment lifecycle (no live PG or gate
  assert.equal(result.suppressed,1);assert.equal(result.accepted,1);assert.equal(sent.length,1);
  assert.equal(sent[0][0],'01012345678');assert.ok(sent[0][1].includes('환불 처리금액: 450,000원'));
  await processQueue(pool,async()=>{throw Error('must not resend');},{reservationId:first.id});
- const r=await api.reserve(await request('2026-10-06',{monitor:true}),owner);
+ const r=await api.reserve(await request('2026-10-06',{bbq:true}),owner);
  assert.equal((await db.query('SELECT count(*)::int n FROM dangung_notifications WHERE reservation_id=$1',[r.id])).rows[0].n,0);
  await api.confirm(confirmation(r),owner);await api.confirm(confirmation(r),owner);
  await api.requestCancel(r.id,owner);await api.requestCancel(r.id,owner);
  assert.equal((await db.query('SELECT count(*)::int n FROM dangung_notifications WHERE reservation_id=$1',[r.id])).rows[0].n,1);
- result=await processQueue(pool,async(to,body)=>{assert.ok(body.includes('64인치 모니터: 50,000원'));return {ok:false,outcome:'rejected'};},{reservationId:r.id});
+ result=await processQueue(pool,async(to,body)=>{assert.ok(body.includes('바비큐 세팅: 50,000원') && !body.includes('모니터'));return {ok:false,outcome:'rejected'};},{reservationId:r.id});
  assert.equal(result.retry,1);
  await db.query("UPDATE dangung_notifications SET next_attempt_at=NOW() WHERE reservation_id=$1",[r.id]);
  result=await processQueue(pool,async()=>{throw Error('timeout after possible acceptance');},{reservationId:r.id});assert.equal(result.review,1);

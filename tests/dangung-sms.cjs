@@ -9,6 +9,9 @@ test('Dangung confirmation and cancellation use LMS payloads; no external SMS re
  assert.equal((await sendSMS('010-1234-5678',message(reservation,'confirmed'),'단궁 예약 확정')).ok,true);
  assert.equal((await sendSMS('010-1234-5678',message(reservation,'cancelled'),'단궁 예약 취소')).ok,true);
  assert.equal(calls.length,2);for(const c of calls){assert.equal(c.type,'LMS');assert.equal(c.to,'01012345678');assert.ok(c.text.includes(reservation.id));assert.ok(c.text.includes('/hotel/dangung/result'));assert.ok(!c.text.includes('01012345678'));}
+ assert.match(calls[0].text,/64인치 모니터: 50,000원/);
+ const current=message({...reservation,quote:{...reservation.quote,selectedOptions:{bbq:true,monitor:false},checkInTime:'14:30',checkOutTime:'10:30'}},'confirmed');
+ assert.match(current,/입실: 2026-10-01 14:30/);assert.match(current,/퇴실: 2026-10-03 10:30/);assert.doesNotMatch(current,/모니터/);
  assert.match(calls[0].text,/시설 보증금: 100,000원/);assert.match(calls[1].text,/환불 처리금액: 728,000원/);
  global.fetch=async()=>({ok:false,status:429,json:async()=>({})});assert.equal((await sendSMS('01012345678','test','test')).outcome,'rejected');
  global.fetch=async()=>{throw Error('ambiguous timeout');};assert.equal((await sendSMS('01012345678','test','test')).outcome,'unknown');

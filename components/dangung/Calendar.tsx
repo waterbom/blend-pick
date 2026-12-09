@@ -1,4 +1,5 @@
 'use client';
+import { checkInTime, checkOutTime } from '@/lib/dangung-stay-hours.cjs';
 type Day={day:string;price:number;season:string;available:boolean;occupied:boolean};
 type Props={baseGuests?:number; cleaningFee?:number; current:Date;today?:string;dates:Day[];month:number;busy:boolean;selling:boolean;checkIn:string;checkOut:string;available:(day:string)=>boolean;canOut:(day:string)=>boolean;onChoose:(day:string)=>void;onMonth:(delta:number)=>void;onReset:()=>void};
 const weekdays=['일','월','화','수','목','금','토'];
@@ -33,7 +34,7 @@ export default function BookingCalendar({baseGuests,cleaningFee,current,today,da
   </>}
   </div>
   <p className="date-hint" role="status"><span className="dg-hint-icon" aria-hidden="true">{nights?'✓':'↗'}</span>{!selling?'예약 가능한 날짜가 열리면 요금이 표시됩니다.':nights?`${nights}박 ${nights+1}일 선택 완료 · 인원과 옵션을 확인해 주세요.`:checkIn?'이제 퇴실일을 선택해 주세요. 퇴실일 요금은 제외됩니다.':'입실일과 퇴실일을 차례로 선택해 주세요.'}</p>
-  <div className="stay-date-cards"><div className={checkIn?'has-date':''}><small>입실 <span>15:00</span></small><strong>{checkIn?compactDate(checkIn):'날짜 선택'}</strong></div><span className="dg-stay-length">{nights?`${nights}박`:'→'}</span><div className={checkOut?'has-date':''}><small>퇴실 <span>11:00</span></small><strong>{checkOut?compactDate(checkOut):'날짜 선택'}</strong></div></div>
+  <div className="stay-date-cards"><div className={checkIn?'has-date':''}><small>입실 <span>{checkInTime}</span></small><strong>{checkIn?compactDate(checkIn):'날짜 선택'}</strong></div><span className="dg-stay-length">{nights?`${nights}박`:'→'}</span><div className={checkOut?'has-date':''}><small>퇴실 <span>{checkOutTime}</span></small><strong>{checkOut?compactDate(checkOut):'날짜 선택'}</strong></div></div>
   <div className="dg-calendar-bottom"><span>1박{baseGuests && ` · 기준 ${baseGuests}인`} / {cleaningFee ? `청소비 ${cleaningFee.toLocaleString('ko-KR')}원 · ` : ''}추가 옵션 별도</span><button type="button" className="text-button" disabled={busy||!checkIn} onClick={onReset}>선택 초기화 ↺</button></div>
  </div>;
 }

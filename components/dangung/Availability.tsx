@@ -7,7 +7,7 @@ export type DangungCalendar = {
   today: string; version: number;
   config: {
     pricingPlan?: PricingPlan; enabled: boolean; minLeadDays: number; maxNights: number;
-    baseGuests?: number; cleaningFee?: number; extraGuestFee: number; extraGuestUnit: string; bbqFee: number; monitorFee: number;
+    baseGuests?: number; cleaningFee?: number; extraGuestFee: number; extraGuestUnit: string; bbqFee: number;
     depositPaymentNote: string; depositAmount: number; depositTerms: string; refundTerms: string;
   };
   dates: { day: string; price: number; season: string; available: boolean; occupied: boolean }[];
@@ -85,7 +85,6 @@ export function StayFees({ compact = false }: { compact?: boolean }) {
     <div><dt>추가 인원 <small>{c.baseGuests ?? 6}인 초과 · 침구 포함</small></dt><dd>{won(c.extraGuestFee)}<small>1인 / {c.extraGuestUnit === 'perNight' ? '1박' : '예약'}</small></dd></div>
     {!!c.cleaningFee && <div><dt>청소비 <small>예약당 1회 · 숙박료와 별도</small></dt><dd>{won(c.cleaningFee)}</dd></div>}
     <div><dt>바비큐 세팅 <small>6인 기준 · 선택 옵션 · 예약당 1회</small></dt><dd>{won(c.bbqFee)}</dd></div>
-    <div><dt>64인치 모니터 <small>선택 옵션 · 예약당 1회</small></dt><dd>{won(c.monitorFee)}</dd></div>
     <div><dt>시설 보증금 <small>숙박 결제금액에 미포함</small></dt><dd>{won(c.depositAmount)}<small>계좌이체 별도 납부</small></dd></div>
   </dl>;
 }

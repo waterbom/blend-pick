@@ -92,14 +92,14 @@ export default function DangungResult() {
       <button className="booking-primary" onClick={() => setCompletion(false)}>예약내역 확인하기 →</button>
     </section> : order ? <section aria-label="예약 상세 내역">
       <p>예약번호 <b className="dg-order-id">{order.id}</b></p>
-      <p>{order.checkIn} 15:00 → {order.checkOut} 11:00 · {order.guests}인{order.infants > 0 ? ` + 36개월 미만 유아 ${order.infants}명 (무료)` : ''}</p>
+      <p>{order.checkIn} {order.quote.checkInTime ?? '15:00'} → {order.checkOut} {order.quote.checkOutTime ?? '11:00'} · {order.guests}인{order.infants > 0 ? ` + 36개월 미만 유아 ${order.infants}명 (무료)` : ''}</p>
       <p>{order.buyerName}님 · 결제 금액 <strong>{money(order.amount)}</strong></p>
       <dl className="dg-result-amounts">
         <div><dt>숙박료</dt><dd>{money(order.quote.lodging)}</dd></div>
         {!!order.quote.cleaning && <div><dt>청소비</dt><dd>{money(order.quote.cleaning)}</dd></div>}
         <div><dt>추가 인원</dt><dd>{money(order.quote.extra)}</dd></div>
         <div><dt>바비큐 세팅</dt><dd>{(order.quote.selectedOptions?.bbq ?? order.quote.bbq > 0) ? money(order.quote.bbq) : '미선택'}</dd></div>
-        <div><dt>64인치 모니터</dt><dd>{(order.quote.selectedOptions?.monitor ?? order.quote.monitor > 0) ? money(order.quote.monitor) : '미선택'}</dd></div>
+        {(order.quote.selectedOptions?.monitor ?? order.quote.monitor > 0) && <div><dt>64인치 모니터</dt><dd>{money(order.quote.monitor)}</dd></div>}
       </dl>
       {order.status === 'paid' && <>
         {order.receiptUrl && <a href={order.receiptUrl} target="_blank" rel="noopener noreferrer">결제 영수증 보기 ↗</a>}

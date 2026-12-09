@@ -36,13 +36,13 @@ test('sale launch is atomic; rolling dates preserve pauses, overrides and booked
   await t.test('launch opens September 16 onward with 365 priced nights',async()=>{
    const r=await roll(pool,{launch:true,now});assert.equal(r.opened,true);assert.equal(r.enabled,true);assert.equal(r.inserted,365);assert.equal(r.first,'2026-09-16');assert.equal(r.last,'2027-09-15');
    const api=service(pool,{}, {now:()=>now});
-   const q=await api.getQuote({checkIn:'2026-09-18',checkOut:'2026-09-21',guests:8,infants:2,bbq:true,monitor:true});
-   assert.equal(q.lodging,1550000);assert.equal(q.extra,40000);assert.equal(q.total,1690000);assert.equal(q.depositAmount,100000);
+   const q=await api.getQuote({checkIn:'2026-09-18',checkOut:'2026-09-21',guests:8,infants:2,bbq:true,monitor:false});
+   assert.equal(q.lodging,1550000);assert.equal(q.extra,40000);assert.equal(q.total,1640000);assert.equal(q.depositAmount,100000);
    const {randomUUID}=require('node:crypto');
-   const rsv=await api.reserve({...q,buyerName:'격리테스트',buyerPhone:'01000000000',memo:'',requestId:randomUUID(),bbq:true,monitor:true,amount:q.total,agreed:true},'isolated-owner');
+   const rsv=await api.reserve({...q,buyerName:'격리테스트',buyerPhone:'01000000000',memo:'',requestId:randomUUID(),bbq:true,monitor:false,amount:q.total,agreed:true},'isolated-owner');
    await api.setDates({start:'2026-09-18',end:'2026-09-19',weekdayPrice:770000,weekendPrice:770000,season:'관리자 수정',available:false});
    await roll(pool,{launch:true,now});
-   assert.equal((await api.status(rsv.id,'isolated-owner')).amount,1690000);
+   assert.equal((await api.status(rsv.id,'isolated-owner')).amount,1640000);
   });
   await t.test('repeated deploy is idempotent and does not reopen admin-paused sales or dates',async()=>{
    await db.query("UPDATE dangung_settings SET config=jsonb_set(config,'{enabled}','false')");
@@ -121,8 +121,8 @@ test('offer rollout changes future automatic rates and new quotes, retaining sea
   await assert.rejects(api.getQuote(input),e=>e.status===409&&e.message.includes('새로고침'));
   const q=await api.getQuote({...input,pricingDisplay:2});
   assert.equal(q.lodging,930000);assert.equal(q.extra,0);assert.equal(q.cleaning,50000);assert.equal(q.total,980000);assert.equal(q.depositAmount,100000);
-  const q9=await api.getQuote({...input,pricingDisplay:2,guests:9,monitor:true,bbq:true});
-  assert.equal(q9.extra,20000);assert.equal(q9.total,1100000);
+  const q9=await api.getQuote({...input,pricingDisplay:2,guests:9,monitor:false,bbq:true});
+  assert.equal(q9.extra,20000);assert.equal(q9.total,1050000);
   const stale={...reserveInput,...input,pricingDisplay:2,requestId:require('node:crypto').randomUUID(),version:old.version,amount:q.total};
   await assert.rejects(api.reserve(stale,'test-owner'),e=>e.status===409);
   await assert.rejects(api.settings(old.config,old.version),e=>e.status===409);

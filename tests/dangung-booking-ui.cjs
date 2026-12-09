@@ -98,7 +98,7 @@ test('sidebar quote uses the selected dates and changing an option invalidates t
     await f.form(f.render()).props.onSubmit({ preventDefault() {} });
     let tree = f.render();
     assert.equal(f.summary(tree).props.quote.total, 300000);
-    assert.deepEqual(requests[0], { action: 'quote', checkIn: '2026-10-18', checkOut: '2026-10-19', guests: 6, infants: 0, bbq: false, monitor: false });
+    assert.deepEqual(requests[0], { action: 'quote', checkIn: '2026-10-18', checkOut: '2026-10-19', guests: 6, infants: 0, bbq: false });
     const bbq = f.nodes(tree).find(node => node.type === 'label' && f.text(node).includes('바비큐 세팅'));
     f.nodes(bbq).find(node => node.type === 'input').props.onChange({ target: { checked: true } });
     tree = f.render();

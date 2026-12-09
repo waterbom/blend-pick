@@ -1,3 +1,4 @@
+import { checkInTime, checkOutTime } from '@/lib/dangung-stay-hours.cjs';
 import type { CSSProperties } from 'react';
 import DangungGallery from '@/components/dangung/Gallery';
 import DangungNotice from '@/components/dangung/Notice';
@@ -148,12 +149,12 @@ export function DangungStory() {
         <article><Photo id={19} sizes={HALF} caption="정원의 길 — 계단과 초록"/><span className="dgs-kicker">GARDEN</span><h3>산책이 되는 정원</h3><p>한옥과 초록을 배경으로 걷고, 머물고, 함께한 날의 사진을 남겨보세요.</p></article>
       </div>
       <div className="dgs-care"><span className="dgs-kicker">THE PEOPLE & CARE</span><h3>다음 머무름을 준비하는 마음</h3><p>대리석 리모델링으로 새롭게 단장한 실내.<br/>침구류는 매일 세탁하고, 단궁 직원이 직접 청소합니다.</p></div>
-      <ul className="dgs-amenities" aria-label="단궁 공간과 시설"><li><span aria-hidden="true">01</span>한옥 독채</li><li><span aria-hidden="true">02</span>잔디 정원</li><li><span aria-hidden="true">03</span>주방·다이닝</li><li><span aria-hidden="true">04</span>바비큐 옵션</li></ul>
+      <ul className="dgs-amenities" aria-label="단궁 공간과 시설"><li><span aria-hidden="true">01</span>한옥 독채</li><li><span aria-hidden="true">02</span>잔디 정원</li><li><span aria-hidden="true">03</span>주방·다이닝</li><li><span aria-hidden="true">04</span>독채 바비큐 옵션</li></ul>
     </section>
 
     <section className="dgs-section" id="rooms" aria-labelledby="rooms-heading">
       <div className="dgs-section-heading"><div><span className="dgs-kicker">SELECT ROOM</span><h2 id="rooms-heading">객실 선택</h2></div><span className="dgs-small">한옥 독채 1개 타입</span></div>
-      <article className="dgs-room-detail"><RoomSlideshow/><div className="dgs-room-description"><span className="dgs-kicker">PRIVATE HOUSE</span><h3>단궁 독채</h3><p>한옥과 정원, 함께 쉬는 하루.</p><dl><div><dt>이용 인원</dt><dd><StayOccupancy/></dd></div><div><dt>체크인 / 체크아웃</dt><dd>15:00 / 11:00</dd></div><div><dt>공간</dt><dd>침실 · 거실 · 주방 · 다이닝 · 욕실</dd></div></dl><a href="#booking" className="dgs-room-select">날짜 선택하고 예약하기 <span aria-hidden="true">→</span></a></div></article>
+      <article className="dgs-room-detail"><RoomSlideshow/><div className="dgs-room-description"><span className="dgs-kicker">PRIVATE HOUSE</span><h3>단궁 독채</h3><p>한옥과 정원, 함께 쉬는 하루.</p><dl><div><dt>이용 인원</dt><dd><StayOccupancy/></dd></div><div><dt>체크인 / 체크아웃</dt><dd>{checkInTime} / {checkOutTime}</dd></div><div><dt>공간</dt><dd>침실 · 거실 · 주방 · 다이닝 · 욕실</dd></div></dl><a href="#booking" className="dgs-room-select">날짜 선택하고 예약하기 <span aria-hidden="true">→</span></a></div></article>
       <div className="dgs-mini-heading dgs-room-gallery-heading"><h3>객실 자세히 보기</h3><div className="dgs-gallery-arrows"><button id="rooms-prev" type="button" aria-label="이전 객실 사진" aria-controls="room-gallery">←</button><button id="rooms-next" type="button" aria-label="다음 객실 사진" aria-controls="room-gallery">→</button></div></div>
       <div className="dgs-room-gallery" id="room-gallery" role="region" aria-label="단궁 객실 사진" tabIndex={0}>{[8, 9, 11, 12, 10, 13, 14].map(id => <Photo id={id} key={id} sizes="(max-width: 600px) 64vw, 260px"/>)}</div>
       <p className="dgs-small dgs-room-help">인원에 맞는 침실·침구 구성이 궁금하다면 <a href={chat} target="_blank" rel="noopener noreferrer">객실 구성 상담 ↗</a></p>
@@ -165,9 +166,9 @@ export function DangungStory() {
       <div className="dgs-section-heading"><div><span className="dgs-kicker">TABLE & EXPERIENCE</span><h2 id="dgs-food-title">함께 먹고, 오래 머물고</h2></div></div>
       <div className="dgs-food-grid">
         <article><Photo id={15} sizes={HALF} caption="단궁곰탕 — 한옥 외관"/><h3>바로 옆, 단궁곰탕</h3><p>곰탕·수육·다양한 한식을 가까이에서. 곰탕은 포장해서 편하게 즐기고, 숙박객 20% 할인 혜택도 확인하세요.</p><a className="dgs-text-link" href={map} target="_blank" rel="noopener noreferrer">단궁곰탕 지도 ↗</a><small>적용 메뉴·포장 시간·주문 마감은 매장 확인</small></article>
-        <article id="bbq"><Photo id={16} sizes={HALF} caption="바비큐 — 돌담 곁 나무 테이블"/><h3>정원 곁 바비큐</h3><p>함께 굽고 나누는 저녁. 어닝 가림막으로 우천 시에도 이용할 수 있으며, 그릴·집게·토치를 준비합니다.</p><a className="dgs-text-link" href="#booking">바비큐 옵션 선택 →</a><small>유료 옵션 · 숯·석쇠 제공 범위와 추가 비용, 강풍·악천후 이용 기준은 예약 전 확인</small></article>
+        <article id="bbq"><Photo id={16} sizes={HALF} caption="바비큐 — 돌담 곁 나무 테이블"/><h3>독채 전용 바비큐</h3><p>함께 굽고 나누는 저녁. 어닝 가림막으로 우천 시에도 이용할 수 있으며, 그릴·집게·토치를 준비합니다.</p><a className="dgs-text-link" href="#booking">바비큐 옵션 선택 →</a><small>유료 옵션 · 숯·석쇠 제공 범위와 추가 비용, 강풍·악천후 이용 기준은 예약 전 확인</small></article>
       </div>
-      <details className="dgs-details" id="cafe"><summary>식사 후 카페 · 커피 50% 할인 안내</summary><p>바로 옆 카페에서 여유를 이어가세요. 단궁곰탕 이용 영수증을 제시하면 커피 50% 할인 혜택이 있습니다. 적용 메뉴와 이용 기간은 매장에 확인해 주세요.</p></details>
+      <details className="dgs-details" id="cafe"><summary>식사 후 카페 할인 안내</summary><p>2026년 12월 31일까지 단궁곰탕 식사 영수증을 제시하면 카페 이용 시 50% 할인됩니다. 2027년 이용분의 할인율은 추후 안내합니다.</p></details>
       <details className="dgs-details"><summary>여럿이 함께하는 식사 · 세미뷔페 안내</summary><p>식당 대관 시 세미뷔페 이용과 일부 음식·반찬 지원이 가능합니다. 지원 범위, 수량, 비용은 사전에 협의해 주세요.</p><a className="dgs-text-link" href={chat} target="_blank" rel="noopener noreferrer">모임 식사 문의 ↗</a></details>
     </section>
   </>;
@@ -183,7 +184,7 @@ export function DangungGuide() {
 
     <section className="dgs-section" id="stay" aria-labelledby="dgs-notice-title">
       <div className="dgs-section-heading"><div><span className="dgs-kicker">NOTICE</span><h2 id="dgs-notice-title">예약 전 안내</h2></div></div>
-      <dl className="dgs-stay-facts"><div><dt>입실 / 퇴실</dt><dd>15:00 / 11:00</dd></div><div><dt>기준 / 최대 인원</dt><dd><StayOccupancy/></dd></div><div><dt>얼리 체크인</dt><dd>불가</dd></div><div><dt>반려동물</dt><dd>동반 불가</dd></div></dl>
+      <dl className="dgs-stay-facts"><div><dt>입실 / 퇴실</dt><dd>{checkInTime} / {checkOutTime}</dd></div><div><dt>기준 / 최대 인원</dt><dd><StayOccupancy/></dd></div><div><dt>얼리 체크인</dt><dd>불가</dd></div><div><dt>반려동물</dt><dd>동반 불가</dd></div></dl>
       <details className="dgs-details"><summary>야외 활동과 소품 반입 안내</summary><p>잔디를 훼손하지 않는 범위에서 촬영장비, 휴대용 풀장, 기념일 소품을 가져올 수 있습니다. 물품 대여·제공은 아니며 설치와 철거까지 직접 진행해 주세요. 음악·야외 활동의 허용 시간과 음량은 사전에 협의해 주세요.</p></details>
       <DangungNotice/>
       <details className="dgs-details" id="memory"><summary>숙박 외 촬영대관 안내</summary><p>한옥과 정원에서 남기는 우정 사진, 가족사진, 커플 스냅. 이용 공간·시간·대관료와 촬영 서비스 포함 여부는 별도로 문의해 주세요.</p><div className="dgs-memory-grid">{[20, 21, 22].map(id => <Photo id={id} key={id} sizes="(max-width: 600px) 30vw, 250px" caption={false}/>)}</div><a className="dgs-text-link" href={chat} target="_blank" rel="noopener noreferrer">촬영대관 문의 ↗</a></details>

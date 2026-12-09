@@ -42,6 +42,8 @@ export default function PartyRoom({ contact, dayOffers, daytimeCleaning }: Party
     <dl className={styles.fees}>
       <div><dt>추가 인원</dt><dd>{BASE_GUESTS}인 초과 시 1인당 <strong>{won(EXTRA_GUEST_FEE)}</strong></dd></div>
       <div><dt>청소비</dt><dd>예약당 <strong>{won(CLEANING_FEE)}</strong> 별도{cleaningAppliesTo && ` (${cleaningAppliesTo} 이용 시)`}</dd></div>
+      <div><dt>바비큐</dt><dd>파티룸에는 바비큐 세팅이 제공되지 않습니다.</dd></div>
+      <div><dt>식사 후 카페 할인</dt><dd>2026년 12월 31일까지 단궁곰탕 식사 영수증을 제시하면 카페 이용 시 50% 할인됩니다. 2027년 이용분의 할인율은 추후 안내합니다.</dd></div>
     </dl>
 
     {showDaytime && <div className={styles.notice}>

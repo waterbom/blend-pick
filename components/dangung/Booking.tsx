@@ -1,4 +1,5 @@
 'use client';
+import { checkInTime, checkOutTime } from '@/lib/dangung-stay-hours.cjs';
 import { useRef,useState } from 'react';
 import { commerceParams } from '@/lib/analytics';
 import { useMetaEvent } from '@/lib/use-meta-event';
@@ -12,10 +13,10 @@ export const money=(n:number)=>`${n.toLocaleString('ko-KR')}원`;
 export async function bookingApi(input:object){const r=await fetch('/api/dangung',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});const data=await r.json();if(!r.ok)throw Error(data.error||'예약 처리에 실패했습니다.');return data;}
 const dayKey=(d:Date)=>d.toISOString().slice(0,10);
 const addDay=(d:string,n:number)=>dayKey(new Date(Date.parse(d)+n*86400000));
-type Quote={version:number;checkIn:string;checkOut:string;guests:number;infants:number;nightly:{day:string;price:number;season:string}[];lodging:number;extra:number;cleaning?:number;bbq:number;monitor:number;depositPaymentNote:string;total:number;depositAmount:number;depositTerms:string;refundTerms:string};
+type Quote={version:number;checkInTime:string;checkOutTime:string;checkIn:string;checkOut:string;guests:number;infants:number;nightly:{day:string;price:number;season:string}[];lodging:number;extra:number;cleaning?:number;bbq:number;monitor:number;depositPaymentNote:string;total:number;depositAmount:number;depositTerms:string;refundTerms:string};
 export default function DangungBooking({clientKey,inlineCalendar=false}:{clientKey:string;inlineCalendar?:boolean}){
  const {calendar,loadError,refresh}=useDangungAvailability();
- const [error,setError]=useState(''),[month,setMonth]=useState(0),[checkIn,setIn]=useState(''),[checkOut,setOut]=useState(''),[selectedGuests,setGuests]=useState<number|null>(null),[bbq,setBbq]=useState(false),[monitor,setMonitor]=useState(false),[infants,setInfants]=useState(0),[buyerName,setName]=useState(''),[buyerPhone,setPhone]=useState(''),[memo,setMemo]=useState(''),[quote,setQuote]=useState<Quote|null>(null),[busy,setBusy]=useState(false),[agree,setAgree]=useState(false),[code,setCode]=useState(''),[verified,setVerified]=useState(false),[notice,setNotice]=useState(''),[reviewStep,setReviewStep]=useState<'terms'|'confirm'>('terms');
+ const [error,setError]=useState(''),[month,setMonth]=useState(0),[checkIn,setIn]=useState(''),[checkOut,setOut]=useState(''),[selectedGuests,setGuests]=useState<number|null>(null),[bbq,setBbq]=useState(false),[infants,setInfants]=useState(0),[buyerName,setName]=useState(''),[buyerPhone,setPhone]=useState(''),[memo,setMemo]=useState(''),[quote,setQuote]=useState<Quote|null>(null),[busy,setBusy]=useState(false),[agree,setAgree]=useState(false),[code,setCode]=useState(''),[verified,setVerified]=useState(false),[notice,setNotice]=useState(''),[reviewStep,setReviewStep]=useState<'terms'|'confirm'>('terms');
  const datePicker=useRef<HTMLDialogElement>(null),review=useRef<HTMLDialogElement>(null),requestId=useRef(''),pending=useRef(false);
  const baseGuests=calendar?.config.baseGuests??6;
  const guests=selectedGuests??baseGuests;
@@ -27,9 +28,9 @@ export default function DangungBooking({clientKey,inlineCalendar=false}:{clientK
  function canOut(day:string){if(!checkIn||day<=checkIn||!calendar)return false;const count=(Date.parse(day)-Date.parse(checkIn))/86400000;return count<=calendar.config.maxNights&&Array.from({length:count},(_,i)=>addDay(checkIn,i)).every(available);}
  function choose(day:string){setQuote(null);setError('');requestId.current='';if(checkIn&&!checkOut&&day>checkIn){if(canOut(day))setOut(day);else setError('기간 중 마감된 날짜가 있습니다. 다른 입실일을 선택해 주세요.');}else{setIn(day);setOut('');}}
  async function phone(action:'send'|'confirm'){setBusy(true);setError('');try{const r=await fetch(action==='send'?'/api/verify/phone':'/api/verify/phone/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:buyerPhone,code})});const d=await r.json();if(!r.ok)throw Error(d.error);if(action==='confirm')setVerified(true);setNotice(action==='send'?'인증번호를 보냈습니다.':'휴대폰 인증이 완료되었습니다.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- async function reviewBooking(e:React.FormEvent){e.preventDefault();if(pending.current)return;setError('');if(!checkIn||!checkOut){setError('입실일과 퇴실일을 선택해 주세요.');if(inlineCalendar)document.getElementById('dangung-inline-calendar')?.scrollIntoView({block:'nearest'});else datePicker.current?.showModal();return;}setBusy(true);try{const q=await bookingApi({action:'quote',checkIn,checkOut,guests,infants,bbq,monitor,...pricingDisplay});setQuote(q);setAgree(false);}catch(e){setError((e as Error).message);await refresh().catch(()=>{});}finally{setBusy(false);}}
+ async function reviewBooking(e:React.FormEvent){e.preventDefault();if(pending.current)return;setError('');if(!checkIn||!checkOut){setError('입실일과 퇴실일을 선택해 주세요.');if(inlineCalendar)document.getElementById('dangung-inline-calendar')?.scrollIntoView({block:'nearest'});else datePicker.current?.showModal();return;}setBusy(true);try{const q=await bookingApi({action:'quote',checkIn,checkOut,guests,infants,bbq,...pricingDisplay});setQuote(q);setAgree(false);}catch(e){setError((e as Error).message);await refresh().catch(()=>{});}finally{setBusy(false);}}
  async function pay(){if(pending.current||!quote||!agree)return;if(calendar?.phoneVerify&&!verified){setError('휴대폰 인증을 완료해 주세요.');return;}pending.current=true;setBusy(true);setError('');let reservation:any;
- try{requestId.current||=crypto.randomUUID();reservation=await bookingApi({action:'reserve',requestId:requestId.current,checkIn,checkOut,guests,infants,bbq,monitor,...pricingDisplay,buyerName,buyerPhone,memo,version:quote.version,amount:quote.total,agreed:true});
+ try{requestId.current||=crypto.randomUUID();reservation=await bookingApi({action:'reserve',requestId:requestId.current,checkIn,checkOut,guests,infants,bbq,...pricingDisplay,buyerName,buyerPhone,memo,version:quote.version,amount:quote.total,agreed:true});
  if(reservation.status!=='pending'){location.assign(`/hotel/dangung/result?orderId=${reservation.id}`);return;}
  sessionStorage.setItem('dangung-last-reservation',reservation.id);
  const toss=await loadTossPayments(clientKey);await toss.payment({customerKey:'ANONYMOUS'}).requestPayment({method:'CARD',amount:{currency:'KRW',value:reservation.amount},orderId:reservation.id,orderName:`단궁 독채 숙박 ${reservation.checkIn} ~ ${reservation.checkOut}`,customerName:buyerName,customerMobilePhone:buyerPhone,successUrl:`${location.origin}/hotel/dangung/result`,failUrl:`${location.origin}/hotel/dangung/result?failed=1&reservationId=${reservation.id}`});
@@ -52,12 +53,11 @@ export default function DangungBooking({clientKey,inlineCalendar=false}:{clientK
      {inlineCalendar?<div id="dangung-inline-calendar" className="dgs-compact-calendar dgs-house-calendar">{calendarView}</div>:<button type="button" className="dgs-date-trigger" aria-haspopup="dialog" aria-controls="dangung-date-picker" onClick={()=>datePicker.current?.showModal()}>
       <span><small>체크인</small><strong>{checkIn?checkIn.replaceAll('-', '.'):'날짜 선택'}</strong></span><i aria-hidden="true">→</i><span><small>체크아웃</small><strong>{checkOut?checkOut.replaceAll('-', '.'):'날짜 선택'}</strong></span>
      </button>}
-     <p className="dgs-date-caption">{nights?`${nights}박 ${nights+1}일 · `:''}입실 15:00 · 퇴실 11:00</p>
+     <p className="dgs-date-caption">{nights?`${nights}박 ${nights+1}일 · `:''}입실 {checkInTime} · 퇴실 {checkOutTime}</p>
      <div className="dg-guest-grid"><label>이용 인원 <small>36개월 이상</small><select value={guests} onChange={e=>{setGuests(Number(e.target.value));setQuote(null);requestId.current='';}}>{Array.from({length:16},(_,i)=><option key={i} value={i+1}>{i+1}인</option>)}</select></label><label>유아 <small>36개월 미만 · 무료</small><input aria-label="36개월 미만 유아 인원" type="number" min={0} max={99} step={1} value={infants} onChange={e=>{setInfants(Number(e.target.value));setQuote(null);requestId.current='';}}/></label></div>
 
-     <details className="dgs-booking-extras"><summary>선택 옵션 <span>{[bbq&&'바비큐',monitor&&'모니터'].filter(Boolean).join(' · ')||'선택 안 함'}</span></summary>
+     <details className="dgs-booking-extras"><summary>선택 옵션 <span>{bbq ? '바비큐' : '선택 안 함'}</span></summary>
       <label className="dg-check dgs-booking-option"><input type="checkbox" checked={bbq} onChange={e=>{setBbq(e.target.checked);setQuote(null);requestId.current='';}}/><span><b>바비큐 세팅</b><small>예약당 1회</small></span><strong>{calendar?money(calendar.config.bbqFee):'요금 확인 중'}</strong></label>
-      <label className="dg-check dgs-booking-option"><input type="checkbox" checked={monitor} onChange={e=>{setMonitor(e.target.checked);setQuote(null);requestId.current='';}}/><span><b>64인치 모니터</b><small>예약당 1회</small></span><strong>{calendar?money(calendar.config.monitorFee):'요금 확인 중'}</strong></label>
      </details>
      <button className="booking-primary" type="submit">{busy?'요금 확인 중…':quote?'선택한 일정 요금 다시 확인':'최종 가격 확인'}</button>
     </fieldset>
