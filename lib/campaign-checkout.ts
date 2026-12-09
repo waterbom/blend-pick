@@ -37,7 +37,7 @@ export async function campaignCheckout(req: NextRequest) {
     }
     const legacy = await shopPool.query('SELECT id FROM orders WHERE payment_key=$1', [paymentKey]);
     if (legacy.rows.length) throw new PurchaseError('이미 처리된 결제입니다. 주문 내역에서 확인해주세요.');
-    const contactError = checkoutContactError(d);
+    const contactError = checkoutContactError(d, site);
     if (contactError) throw new PurchaseError(contactError, 400);
     if (typeof d.productId !== 'string' || !uuid.test(d.productId) || !Number.isSafeInteger(d.quantity) || d.quantity < 1 || d.quantity > 2147483647 ||
         !money(d.unitPrice) || !money(d.shippingCost) || !money(d.totalAmount)) throw new PurchaseError('상품과 수량을 다시 확인해주세요.', 400);

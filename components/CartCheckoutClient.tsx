@@ -54,12 +54,13 @@ export interface CartCheckoutData {
 }
 
 interface Props {
+  site?: import("@/lib/sites").SiteKey;
   initialData?:CartCheckoutData;
   clientKey: string;
   phoneVerifyRequired?: boolean; // 비회원이면 휴대폰 인증 후 결제
 }
 
-export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = false, initialData }: Props) {
+export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequired = false, initialData }: Props) {
   const router = useRouter();
   const [checkoutData, setCheckoutData] = useState<CartCheckoutData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -116,7 +117,9 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
       if(!data?.items?.length){router.replace('/cart');return;}
       setCheckoutData(data);
       const restored=restoreCheckoutForm(sessionStorage.getItem(CHECKOUT_DRAFT_KEY),form);
-      if (restored && restored.shipDateFor !== shipDateProducts(data.items.filter(i=>!i.ship_date))) restored.requestedShipDate = "";
+      const flexible = data.items.filter(i => !i.is_addon && !i.ship_date);
+      if (restored && (restored.shipDateFor !== shipDateProducts(flexible) ||
+          shipDateError(restored.requestedShipDate, earliestShipDate(flexible, Date.now(), site)))) restored.requestedShipDate = "";
       if(restored){setForm(restored);setMemoCustom(!!restored.shippingMemo);setDraftNotice('입력하던 배송정보를 복원했습니다. 연락처 인증과 동의는 다시 확인해주세요.');}
       setDraftReady(true);
       const mains=data.items.filter(i=>!i.is_addon);
@@ -172,7 +175,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
     if (!form.customerPhone) errs.customerPhone = "연락처를 입력해주세요.";
     if (phoneVerifyRequired && !phoneVerified) errs.phoneVerify = "비회원 주문은 휴대폰 인증 후 결제할 수 있어요.";
     if (!form.shippingAddress || !form.shippingZipcode) errs.shippingAddress = "주소 검색으로 배송지를 입력해주세요.";
-    const dateError = shipDateError(requestedDate, earliestShipDate(flexibleItems));
+    const dateError = shipDateError(requestedDate, earliestShipDate(flexibleItems, Date.now(), site));
     if (dateError) errs.requestedShipDate = dateError;
     if (!privacyAgreed) errs.privacy = "개인정보 수집·이용에 동의해주세요.";
     setErrors(errs);
@@ -411,7 +414,7 @@ export default function CartCheckoutClient({ clientKey, phoneVerifyRequired = fa
             <label className="ds-label" htmlFor="checkout-address2">상세주소</label>
             <input id="checkout-address2" autoComplete="shipping address-line2" name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
-          {flexibleItems.length>0 && <RequestedShipDate appliesTo={hasScheduledItems ? [...new Set(flexibleItems.map(i=>i.name))] : undefined} value={form.requestedShipDate} min={earliestShipDate(flexibleItems)}
+          {flexibleItems.length>0 && <RequestedShipDate appliesTo={hasScheduledItems ? [...new Set(flexibleItems.map(i=>i.name))] : undefined} value={form.requestedShipDate} min={earliestShipDate(flexibleItems, Date.now(), site)}
             error={errors.requestedShipDate || ""}
             onChange={requestedShipDate => {
               clearError("requestedShipDate");

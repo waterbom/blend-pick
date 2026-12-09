@@ -30,7 +30,7 @@ export default function RequestedShipDate({ value, min, onChange, error, applies
         {value && !error ? (
           <>{year}년 {Number(month)}월 {Number(day)}일에 출고를 요청해요.<br />실제 출고일은 달라질 수 있어요.</>
         ) : (
-          <>상품을 보내는 날을 선택해 주세요.<br />비워두면 기본 일정에 따라 출고해요.</>
+          <>{Number(min.slice(5, 7))}월 {Number(min.slice(8))}일부터 희망 출고일을 선택할 수 있어요.<br />비워두면 기본 일정에 따라 출고해요.</>
         )}
       </p>
     </div>

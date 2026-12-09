@@ -97,7 +97,7 @@ export default async function ShopCheckoutPage({
   return (
     <main className="min-h-screen" style={{ background: "var(--background)" }}>
       <Header />
-        <ShopCheckoutClient
+        <ShopCheckoutClient site={(await currentSite()).key}
           influencerId={influencer?.id ?? null}
           linkCode={linkCode}
           shipDate={shipDate}

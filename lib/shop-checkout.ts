@@ -30,7 +30,7 @@ export async function shopCheckout(req: NextRequest, kind: 'shop' | 'cart') {
         const legacy = await shopPool.query('SELECT id FROM orders WHERE payment_key=$1', [paymentKey]);
         if (legacy.rows.length)
             throw new PurchaseError('이미 처리된 결제입니다. 주문 내역에서 확인해주세요.');
-        const contactError = checkoutContactError(d);
+        const contactError = checkoutContactError(d, site);
         if (contactError) throw new PurchaseError(contactError, 400);
         const cookieStore = await cookies(), token = cookieStore.get('shop_token')?.value;
         const user = token ? await verifyToken(token) : null, userId = user?.id ?? null;

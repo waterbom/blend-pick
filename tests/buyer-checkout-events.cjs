@@ -42,6 +42,10 @@ const ship = load('lib/requested-ship-date.ts');
 test('ship date uses Korea time and respects the latest scheduled item', () => {
  const now=Date.parse('2026-12-08T15:00:00Z');
  assert.equal(ship.earliestShipDate([],now),'2026-12-09');
+ assert.equal(ship.earliestShipDate([],now,'sanjipick'),'2026-12-11');
+ assert.equal(ship.earliestShipDate([],Date.parse('2026-12-11T15:00:00Z'),'sanjipick'),'2026-12-12');
+ assert.ok(ship.shipDateError('2026-12-10',ship.earliestShipDate([],now,'sanjipick')));
+ assert.equal(ship.shipDateError('2026-12-11',ship.earliestShipDate([],now,'sanjipick')),'');
  const items=[{expected_ship_date:'2026-12-12'},{expected_ship_date:'2026-12-10'},{is_addon:true,expected_ship_date:'2026-12-15'}];
  const min=ship.earliestShipDate(items,now);
  assert.equal(min,'2026-12-12');

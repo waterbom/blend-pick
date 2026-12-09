@@ -11,6 +11,7 @@ import AddressSearchButton from "@/components/AddressSearchButton";
 import PhoneVerifyField from "@/components/PhoneVerifyField";
 
 interface Props {
+  site?: import("@/lib/sites").SiteKey;
   productId: string;
   productName: string;
   unitPrice: number;
@@ -25,6 +26,7 @@ interface Props {
 }
 
 export default function CheckoutClient({
+  site,
   productId,
   productName,
   unitPrice,
@@ -88,7 +90,7 @@ export default function CheckoutClient({
       return;
     }
 
-    const error = shipDateError(form.requestedShipDate, earliestShipDate());
+    const error = shipDateError(form.requestedShipDate, earliestShipDate([], Date.now(), site));
     if (error) {
       setDateError(error);
       document.getElementById("requested-ship-date")?.focus();
@@ -227,7 +229,7 @@ export default function CheckoutClient({
             <label className="ds-label">상세주소</label>
             <input name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
-          <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate()}
+          <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate([], Date.now(), site)}
             error={dateError}
             onChange={requestedShipDate => {
               setDateError("");

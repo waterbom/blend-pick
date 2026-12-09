@@ -1,5 +1,7 @@
 import { kstDayKey } from "@/lib/groupbuy-calendar";
 
+import type { SiteKey } from "@/lib/sites";
+
 type ShipItem = { product_id: string | null; is_addon?: boolean; expected_ship_date?: string | null };
 
 // Address drafts are shared across checkouts. A requested date belongs to this set of products.
@@ -13,8 +15,9 @@ function calendarDay(value: string) {
   return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value;
 }
 
-export function earliestShipDate(items: ShipItem[] = [], now = Date.now()) {
+export function earliestShipDate(items: ShipItem[] = [], now = Date.now(), site?: SiteKey) {
   let first = kstDayKey(now);
+  if (site === "sanjipick" && first < "2026-12-11") first = "2026-12-11";
   for (const item of items) {
     const date = item.expected_ship_date?.slice(0, 10);
     if (!item.is_addon && date && date > first && calendarDay(date)) first = date;

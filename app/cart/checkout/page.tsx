@@ -20,7 +20,7 @@ export default async function CartCheckoutPage() {
   return (
     <main className="min-h-screen" style={{ background: "var(--background)" }}>
       <Header />
-      <CartCheckoutClient clientKey={clientKey} phoneVerifyRequired={phoneVerifyRequired} />
+      <CartCheckoutClient site={(await currentSite()).key} clientKey={clientKey} phoneVerifyRequired={phoneVerifyRequired} />
     </main>
   );
 }

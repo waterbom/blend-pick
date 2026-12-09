@@ -140,7 +140,7 @@ export default async function CheckoutPage({
           </div>
         </div>
 
-        <CheckoutClient
+        <CheckoutClient site={(await currentSite()).key}
           productId={product.id}
           productName={orderName}
           unitPrice={unitPrice}
