@@ -160,7 +160,7 @@ export function DangungStory() {
       <p className="dgs-small dgs-room-help">인원에 맞는 침실·침구 구성이 궁금하다면 <a href={chat} target="_blank" rel="noopener noreferrer">객실 구성 상담 ↗</a></p>
     </section>
 
-    <PartyRoom contact={chat} dayOffers="both" daytimeCleaning={true}/>
+    <PartyRoom contact={chat} dayOffers="four-hour" daytimeCleaning={true}/>
 
     <section className="dgs-section" id="food" aria-labelledby="dgs-food-title">
       <div className="dgs-section-heading"><div><span className="dgs-kicker">TABLE & EXPERIENCE</span><h2 id="dgs-food-title">함께 먹고, 오래 머물고</h2></div></div>

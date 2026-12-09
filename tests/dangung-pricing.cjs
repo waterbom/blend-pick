@@ -114,6 +114,8 @@ test('offer rollout changes future automatic rates and new quotes, retaining sea
   assert.equal(after.config.baseGuests,8);assert.equal(after.config.cleaningFee,50000);assert.equal(after.config.extraGuestFee,20000);
   for(const [day,price] of [['2026-12-02',290000],['2026-12-04',350000],['2026-12-05',550000],['2026-12-07',370000],['2026-12-24',390000],['2027-07-25',440000],['2027-07-30',500000]])assert.equal(get(day).price,price,day);
   assert.equal(get('2026-12-07').available,false);
+  for(const night of ['2027-01-01','2027-01-02'])assert.equal(get(night).available,false);
+  assert.equal(get('2027-01-03').available,true);
   assert.equal(get('2026-12-01').occupied,true);
   const oldSaved=await api.status(saved.id,'test-owner');assert.equal(oldSaved.amount,490000);assert.equal(oldSaved.quote.cleaning,undefined);
   const oldRetried=await api.reserve({...reserveInput,version:oldQuote.version,amount:oldQuote.total},'test-owner');assert.equal(oldRetried.id,saved.id);

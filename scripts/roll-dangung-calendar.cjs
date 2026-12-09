@@ -70,7 +70,18 @@ async function roll(pool,{launch=false,offerRates=false,now=new Date()}={}){
   const inserted=await c.query(`INSERT INTO dangung_dates(day,price,season,available)
    SELECT x.day,x.price,x.season,x.available FROM jsonb_to_recordset($1::jsonb) AS x(day date,price integer,season text,available boolean)
    ON CONFLICT(day) DO NOTHING RETURNING day`,[JSON.stringify(dates)]);
-  if(initial||revised||offer.changed||inserted.rows.length){
+  let closedNewYear=false;
+  if(launch && first<='2027-01-02' && last>='2027-01-02'){
+   const audit='house_jan_1_2_2027_closed';
+   const previous=await c.query('SELECT 1 FROM dangung_audit WHERE action=$1 LIMIT 1',[audit]);
+   if(!previous.rows.length){
+    const nights=['2027-01-01','2027-01-02'];
+    await c.query('UPDATE dangung_dates SET available=false WHERE day=ANY($1::date[])',[nights]);
+    await c.query('INSERT INTO dangung_audit(action,detail) VALUES($1,$2)',[audit,JSON.stringify({nights})]);
+    closedNewYear=true;
+   }
+  }
+  if(initial||revised||offer.changed||inserted.rows.length||closedNewYear){
    await c.query('UPDATE dangung_settings SET config=$1,version=version+1 WHERE id=1',[JSON.stringify(config)]);
    if(initial||inserted.rows.length)await c.query('INSERT INTO dangung_audit(action,detail) VALUES($1,$2)',[initial?'sale_opened':'calendar_extended',JSON.stringify({revision:LAUNCH_REVISION,first,last,inserted:inserted.rows.length})]);
   }

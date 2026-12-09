@@ -48,7 +48,8 @@ test('separate party slots, overnight boundaries, serialized writes, idempotency
   assert.throws(()=>OFFERS.overnight.to=1,TypeError);
   const closed=req('2026-11-30','afternoon',230000);await assert.rejects(party.request(closed,'closed'),e=>e.status===400);
   await assert.rejects(party.request(req('2026-12-01','afternoon',1),'tamper'),e=>e.status===409);
-  const daytime=req('2026-12-01','daytime',300000);
+  await assert.rejects(party.request(req('2026-12-01','daytime',300000),'retired'),e=>e.status===400);
+  const daytime=req('2026-12-01','afternoon',230000);
   const eveningCandidate={...req('2026-12-01','evening',280000),buyerPhone:'01000000002'};
   const raced=await Promise.allSettled([party.request(daytime,'one'),party.request(eveningCandidate,'two')]);
   assert.equal(raced.filter(r=>r.status==='fulfilled').length,1);
@@ -96,7 +97,7 @@ test('separate party slots, overnight boundaries, serialized writes, idempotency
   behavior='normally';
   assert.equal((await party.confirm(nightPay,'night')).status,'confirmed');
   const date5=await party.availability('2026-12-05');
-  assert.equal(date5.slots.find(r=>r.id==='daytime').available,true,'11:00 follows 10:30 exit');
+  assert.equal(date5.slots.find(r=>r.id==='afternoon').available,true,'14:30 follows 10:30 exit');
   const morning=await party.block({day:'2026-12-05',start:660,end:1140,memo:'기존 문의 예약'});
   await assert.rejects(party.block({day:'2026-12-05',start:900,end:1000,memo:'overlap'}),e=>e.status===409);
   assert.equal((await party.availability('2026-12-05')).slots.find(r=>r.id==='afternoon').available,false);
