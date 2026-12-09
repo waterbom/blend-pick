@@ -100,3 +100,22 @@ test('mixed orders keep optional requests separate from scheduled items',async()
   assert.equal(dateField(),null);
  }finally{f.close();}
 });
+
+test('Sanjipick picker renders only eligible days and preserves weekday columns across months',()=>{
+ const state=[];let cursor=0,selected='';
+ const hooks={...React,useState(initial){const i=cursor++;return [state[i]??initial,v=>{state[i]=v;}];},useRef:()=>({current:null})};
+ const View=load('components/RequestedShipDate.tsx',{react:hooks}).default;
+ const nodes=n=>!React.isValidElement(n)?[]:[n,...React.Children.toArray(n.props.children).flatMap(nodes)];
+ const props={value:'',min:'2026-12-11',error:'',onChange:v=>selected=v};
+ const picker=nodes(View({...props,hideUnavailableDays:true})).find(n=>typeof n.type==='function');
+ const render=()=>{cursor=0;return nodes(picker.type(picker.props));};
+ const byLabel=label=>render().find(n=>n.props['aria-label']===label);
+ render().find(n=>n.props.id==='requested-ship-date').props.onClick();
+ assert.deepEqual(render().filter(n=>n.props['aria-pressed']!==undefined).map(n=>n.props.children),Array.from({length:21},(_,i)=>11+i));
+ assert.equal(byLabel('2026년 12월 11일').props.style.gridColumnStart,6);
+ assert.equal(byLabel('이전 달').props.disabled,true);
+ byLabel('다음 달').props.onClick();assert.ok(byLabel('2027년 1월 1일'));
+ byLabel('이전 달').props.onClick();byLabel('2026년 12월 11일').props.onClick();
+ assert.equal(selected,'2026-12-11');assert.equal(byLabel('희망 출고일 달력'),undefined);
+ assert.ok(nodes(View(props)).some(n=>n.type==='input'&&n.props.type==='date'));
+});

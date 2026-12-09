@@ -229,7 +229,7 @@ export default function CheckoutClient({
             <label className="ds-label">상세주소</label>
             <input name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
-          <RequestedShipDate value={form.requestedShipDate} min={earliestShipDate([], Date.now(), site)}
+          <RequestedShipDate hideUnavailableDays={site === "sanjipick"} value={form.requestedShipDate} min={earliestShipDate([], Date.now(), site)}
             error={dateError}
             onChange={requestedShipDate => {
               setDateError("");

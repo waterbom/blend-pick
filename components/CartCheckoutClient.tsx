@@ -414,7 +414,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
             <label className="ds-label" htmlFor="checkout-address2">상세주소</label>
             <input id="checkout-address2" autoComplete="shipping address-line2" name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
-          {flexibleItems.length>0 && <RequestedShipDate appliesTo={hasScheduledItems ? [...new Set(flexibleItems.map(i=>i.name))] : undefined} value={form.requestedShipDate} min={earliestShipDate(flexibleItems, Date.now(), site)}
+          {flexibleItems.length>0 && <RequestedShipDate hideUnavailableDays={site === "sanjipick"} appliesTo={hasScheduledItems ? [...new Set(flexibleItems.map(i=>i.name))] : undefined} value={form.requestedShipDate} min={earliestShipDate(flexibleItems, Date.now(), site)}
             error={errors.requestedShipDate || ""}
             onChange={requestedShipDate => {
               clearError("requestedShipDate");
