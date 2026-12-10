@@ -40,6 +40,7 @@ jobs:
             npm run test:process-edges
             npm run test:images
             npm run test:commerce-automation
+            npm run test:agent
             node --test tests/payment-launch.cjs
             node scripts/check-admin-auth.cjs
             # Hide nginx package/version details on public responses. conf.d is loaded in nginx http context on Ubuntu.
@@ -51,6 +52,7 @@ jobs:
             # 스키마 마이그레이션 (idempotent) — 코드가 새 컬럼을 쓰기 전에 먼저 반영
             node scripts/migrate-order-site.cjs || { echo "::error::orders.site 마이그레이션 실패 — 배포 중단"; exit 1; }
             node scripts/prepare-commerce-automation.cjs
+            node scripts/prepare-agent-assistant.cjs
             node scripts/prepare-buyer-convenience.cjs
             node scripts/prepare-dangung.cjs
             node scripts/prepare-limen.cjs

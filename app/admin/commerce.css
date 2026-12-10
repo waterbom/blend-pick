@@ -186,3 +186,8 @@
  .admin-commerce .ops-period-row label{max-width:100%;flex-wrap:wrap}
  .admin-commerce .ops-period-row input{max-width:100%}
 }
+
+/* 업무 보조 패널을 열어 두면 넓은 화면에서 본문을 왼쪽으로 비켜 준다 */
+@media (min-width:1280px){
+  html[data-agent-open] .commerce-main{margin-right:420px}
+}
