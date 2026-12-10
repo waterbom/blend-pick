@@ -6,7 +6,7 @@ import { useMetaEvent } from "@/lib/use-meta-event";
 import ShippingQuoteSummary from "@/components/ShippingQuoteSummary";
 import { shipLabel, type ShipConfig } from "@/lib/ship-dates";
 import RequestedShipDate from "@/components/RequestedShipDate";
-import { earliestShipDate, shipDateError, shippingMemoWithDate, shipDateProducts } from "@/lib/requested-ship-date";
+import { crabWeekdaysOnly, earliestShipDate, shipDateError, shippingMemoWithDate, shipDateProducts } from "@/lib/requested-ship-date";
 import { validateBuyerName } from "@/lib/validate-name";
 import { tossMobilePhone, payErrorMessage } from "@/lib/pay-utils";
 import CheckoutItemEditor from "@/components/CheckoutItemEditor";
@@ -89,6 +89,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
   });
   const hasScheduledItems = checkoutData?.items.some(i=>!i.is_addon && !!i.ship_date);
   const flexibleItems = checkoutData?.items.filter(i=>!i.is_addon && !i.ship_date) ?? [];
+  const weekdaysOnly = site === "sanjipick" && flexibleItems.some(i => crabWeekdaysOnly(i.product_id));
   const requestedDate = flexibleItems.length ? form.requestedShipDate : "";
   const quoteItems=(checkoutData?.items||[]).map(i=>({product_id:i.product_id,option_id:i.option_id,ship_date:i.ship_date,parent_option_id:i.parent_option_id,quantity:i.quantity,price:i.price,is_addon:i.is_addon,name:i.name,link_code:i.link_code}));
   const expectedGoods=(checkoutData?.items||[]).reduce((n,i)=>n+shopUnitPrice(i.price,i.extra_price,i.option_id!=null)*i.quantity,0);
@@ -119,7 +120,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
       const restored=restoreCheckoutForm(sessionStorage.getItem(CHECKOUT_DRAFT_KEY),form);
       const flexible = data.items.filter(i => !i.is_addon && !i.ship_date);
       if (restored && (restored.shipDateFor !== shipDateProducts(flexible) ||
-          shipDateError(restored.requestedShipDate, earliestShipDate(flexible, Date.now(), site), site))) restored.requestedShipDate = "";
+          shipDateError(restored.requestedShipDate, earliestShipDate(flexible, Date.now(), site), site === "sanjipick" && flexible.some(i => crabWeekdaysOnly(i.product_id))))) restored.requestedShipDate = "";
       if(restored){setForm(restored);setMemoCustom(!!restored.shippingMemo);setDraftNotice('입력하던 배송정보를 복원했습니다. 연락처 인증과 동의는 다시 확인해주세요.');}
       setDraftReady(true);
       const mains=data.items.filter(i=>!i.is_addon);
@@ -175,7 +176,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
     if (!form.customerPhone) errs.customerPhone = "연락처를 입력해주세요.";
     if (phoneVerifyRequired && !phoneVerified) errs.phoneVerify = "비회원 주문은 휴대폰 인증 후 결제할 수 있어요.";
     if (!form.shippingAddress || !form.shippingZipcode) errs.shippingAddress = "주소 검색으로 배송지를 입력해주세요.";
-    const dateError = shipDateError(requestedDate, earliestShipDate(flexibleItems, Date.now(), site), site);
+    const dateError = shipDateError(requestedDate, earliestShipDate(flexibleItems, Date.now(), site), weekdaysOnly);
     if (dateError) errs.requestedShipDate = dateError;
     if (!privacyAgreed) errs.privacy = "개인정보 수집·이용에 동의해주세요.";
     setErrors(errs);
@@ -414,7 +415,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
             <label className="ds-label" htmlFor="checkout-address2">상세주소</label>
             <input id="checkout-address2" autoComplete="shipping address-line2" name="shippingAddress2" value={form.shippingAddress2} onChange={handleChange} placeholder="101동 101호" className={inputClass} style={inputStyle} onFocus={focusOn} onBlur={focusOff} />
           </div>
-          {flexibleItems.length>0 && <RequestedShipDate hideUnavailableDays={site === "sanjipick"} appliesTo={hasScheduledItems ? [...new Set(flexibleItems.map(i=>i.name))] : undefined} value={form.requestedShipDate} min={earliestShipDate(flexibleItems, Date.now(), site)}
+          {flexibleItems.length>0 && <RequestedShipDate weekdaysOnly={weekdaysOnly} hideUnavailableDays={site === "sanjipick"} appliesTo={hasScheduledItems ? [...new Set(flexibleItems.map(i=>i.name))] : undefined} value={form.requestedShipDate} min={earliestShipDate(flexibleItems, Date.now(), site)}
             error={errors.requestedShipDate || ""}
             onChange={requestedShipDate => {
               clearError("requestedShipDate");

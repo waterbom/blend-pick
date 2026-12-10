@@ -12,7 +12,7 @@ export function buyerContactError(name: unknown, number: unknown): string | null
     return null;
 }
 
-export function checkoutContactError(d: Record<string, unknown>, site?: SiteKey): string | null {
+export function checkoutContactError(d: Record<string, unknown>, site?: SiteKey, weekdaysOnly = false): string | null {
     const buyer = buyerContactError(d.customerName, d.customerPhone);
     if (buyer) return buyer;
     if (!text(d.shippingName || d.customerName, 100)) return '수령인 이름을 입력해주세요.';
@@ -24,7 +24,7 @@ export function checkoutContactError(d: Record<string, unknown>, site?: SiteKey)
     }
     if (site === 'sanjipick' && typeof d.shippingMemo === 'string') {
         const date = /^\[희망 출고일 (\d{4}-\d{2}-\d{2})(?: · 출고일 미지정 상품만)?\]/.exec(d.shippingMemo)?.[1];
-        if (date) return shipDateError(date, earliestShipDate([], Date.now(), site), site) || null;
+        if (date) return shipDateError(date, earliestShipDate([], Date.now(), site), weekdaysOnly) || null;
     }
     return null;
 }

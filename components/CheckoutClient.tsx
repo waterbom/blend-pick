@@ -90,7 +90,7 @@ export default function CheckoutClient({
       return;
     }
 
-    const error = shipDateError(form.requestedShipDate, earliestShipDate([], Date.now(), site), site);
+    const error = shipDateError(form.requestedShipDate, earliestShipDate([], Date.now(), site));
     if (error) {
       setDateError(error);
       document.getElementById("requested-ship-date")?.focus();

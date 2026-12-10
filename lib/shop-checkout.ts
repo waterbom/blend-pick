@@ -1,3 +1,4 @@
+import { crabWeekdaysOnly } from "@/lib/requested-ship-date";
 import { reserveShipSlot } from "@/lib/ship-inventory";
 import { rollbackSafely, readJsonObject, apiErrorResponse } from '@/lib/api-errors';
 import { NextRequest, NextResponse } from "next/server";
@@ -30,15 +31,16 @@ export async function shopCheckout(req: NextRequest, kind: 'shop' | 'cart') {
         const legacy = await shopPool.query('SELECT id FROM orders WHERE payment_key=$1', [paymentKey]);
         if (legacy.rows.length)
             throw new PurchaseError('이미 처리된 결제입니다. 주문 내역에서 확인해주세요.');
-        const contactError = checkoutContactError(d, site);
+        const items: CartAmountItem[] = kind === 'cart' ? (Array.isArray(d.items) ? d.items : []) : [{ product_id: d.productId, option_id: d.optionId, ship_date:d.shipDate, quantity: d.quantity, link_code: d.linkCode }];
+        if (!items.length || items.length > 100 || items.some(i => !i || typeof i !== 'object' || Array.isArray(i)))
+            throw new PurchaseError('상품 목록을 확인해주세요.', 400);
+        const weekdaysOnly = site === 'sanjipick' && items.some(i => !i.is_addon && !i.ship_date && crabWeekdaysOnly(i.product_id));
+        const contactError = checkoutContactError(d, site, weekdaysOnly);
         if (contactError) throw new PurchaseError(contactError, 400);
         const cookieStore = await cookies(), token = cookieStore.get('shop_token')?.value;
         const user = token ? await verifyToken(token) : null, userId = user?.id ?? null;
         if (phoneVerifyOn() && !userId && !await isPhoneVerified(cookieStore.get('phone_verified')?.value, d.customerPhone || ''))
             throw new PurchaseError('비회원 주문은 휴대폰 인증이 필요합니다.', 403);
-        const items: CartAmountItem[] = kind === 'cart' ? (Array.isArray(d.items) ? d.items : []) : [{ product_id: d.productId, option_id: d.optionId, ship_date:d.shipDate, quantity: d.quantity, link_code: d.linkCode }];
-        if (!items.length || items.length > 100 || items.some(i => !i || typeof i !== 'object' || Array.isArray(i)))
-            throw new PurchaseError('상품 목록을 확인해주세요.', 400);
         const cartIds: string[] = kind === 'cart' && d.fromCart !== false ? d.items.map((i: {
             id?: string;
         }) => i.id).filter((id: unknown) => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) : [];

@@ -43,14 +43,14 @@ test('ship date uses Korea time and respects the latest scheduled item', () => {
  const now=Date.parse('2026-12-08T15:00:00Z');
  assert.equal(ship.earliestShipDate([],now),'2026-12-09');
  assert.equal(ship.earliestShipDate([],now,'sanjipick'),'2026-12-11');
- assert.equal(ship.earliestShipDate([],Date.parse('2026-12-11T15:00:00Z'),'sanjipick'),'2026-12-14');
+ assert.equal(ship.earliestShipDate([{product_id:'279c7e60-8615-427d-8b3d-a0c93308697e'}],Date.parse('2026-12-11T15:00:00Z'),'sanjipick'),'2026-12-14');
  assert.ok(ship.shipDateError('2026-12-10',ship.earliestShipDate([],now,'sanjipick')));
  assert.equal(ship.shipDateError('2026-12-11',ship.earliestShipDate([],now,'sanjipick')),'');
  for(const date of ['2026-12-12','2026-12-13']){
-  assert.ok(ship.shipDateError(date,'2026-12-11','sanjipick'));
-  assert.equal(ship.shipDateError(date,'2026-12-11','blendpick'),'');
+  assert.ok(ship.shipDateError(date,'2026-12-11',true));
+  assert.equal(ship.shipDateError(date,'2026-12-11',false),'');
  }
- assert.equal(ship.shipDateError('2026-12-14','2026-12-11','sanjipick'),'');
+ assert.equal(ship.shipDateError('2026-12-14','2026-12-11',true),'');
  const items=[{expected_ship_date:'2026-12-12'},{expected_ship_date:'2026-12-10'},{is_addon:true,expected_ship_date:'2026-12-15'}];
  const min=ship.earliestShipDate(items,now);
  assert.equal(min,'2026-12-12');
@@ -111,7 +111,7 @@ test('Sanjipick picker renders only eligible days and preserves weekday columns 
  const hooks={...React,useState(initial){const i=cursor++;return [state[i]??initial,v=>{state[i]=v;}];},useRef:()=>({current:null})};
  const View=load('components/RequestedShipDate.tsx',{react:hooks}).default;
  const nodes=n=>!React.isValidElement(n)?[]:[n,...React.Children.toArray(n.props.children).flatMap(nodes)];
- const props={value:'',min:'2026-12-11',error:'',onChange:v=>selected=v};
+ const props={weekdaysOnly:true,value:'',min:'2026-12-11',error:'',onChange:v=>selected=v};
  const picker=nodes(View({...props,hideUnavailableDays:true})).find(n=>typeof n.type==='function');
  const render=()=>{cursor=0;return nodes(picker.type(picker.props));};
  const byLabel=label=>render().find(n=>n.props['aria-label']===label);

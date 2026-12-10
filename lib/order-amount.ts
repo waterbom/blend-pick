@@ -1,3 +1,4 @@
+import { crabWeekdaysOnly, weekendDelay } from "@/lib/requested-ship-date";
 import { isShipDay } from "@/lib/ship-dates";
 import { SITES, type SiteKey } from "@/lib/sites";
 import shopPool from "@/lib/db-shop";
@@ -190,7 +191,7 @@ async function calculateCartAmount(p:CartCalculation,db:Pick<typeof shopPool,"qu
         let shipSlot: { shipDate?:string; shipSlotId?:string } = {};
         if (prod.ship_dates_enabled) {
             const slot = isShipDay(it.ship_date) && slots.find(s=>s.product_id===prod.id && s.option_id===(opt?.id??null) && s.day===it.ship_date);
-            if (!slot || slot.closed || slot.state==="closed")
+            if (!slot || (crabWeekdaysOnly(prod.id) && weekendDelay(slot.day)) || slot.closed || slot.state==="closed")
                 return {ok:false,error:"출고일이 없거나 마감됐습니다. 상품에서 출고일을 다시 선택해 주세요.",detail:"invalid ship date"};
             const count=(requestedUnits.get(slot.id)??0)+n(it.quantity);
             if (slot.state!=="selling" || count>slot.remaining)

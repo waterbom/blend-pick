@@ -4,6 +4,7 @@ import { shipDateError } from "@/lib/requested-ship-date";
 import { useRef, useState } from "react";
 
 type Props = {
+  weekdaysOnly?: boolean;
   hideUnavailableDays?: boolean;
   value: string;
   min: string;
@@ -12,7 +13,7 @@ type Props = {
   appliesTo?: string[];
 };
 
-function AvailableDatePicker({ value, min, onChange, error }: Props) {
+function AvailableDatePicker({ weekdaysOnly, value, min, onChange, error }: Props) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
@@ -47,7 +48,7 @@ function AvailableDatePicker({ value, min, onChange, error }: Props) {
         {Array.from({ length: lastDay - startDay + 1 }, (_, i) => {
           const day = startDay + i;
           const date = visibleMonth + "-" + String(day).padStart(2, "0");
-          if (shipDateError(date, min, "sanjipick")) return null;
+          if (shipDateError(date, min, weekdaysOnly)) return null;
           const column = new Date(date).getUTCDay() + 1;
           return <button key={date} type="button" style={{ gridColumnStart: column }}
             className="h-11 rounded-lg aria-pressed:bg-stone-800 aria-pressed:text-white"
@@ -59,7 +60,7 @@ function AvailableDatePicker({ value, min, onChange, error }: Props) {
   </div>;
 }
 
-export default function RequestedShipDate({ value, min, onChange, error, appliesTo, hideUnavailableDays }: Props) {
+export default function RequestedShipDate({ value, min, onChange, error, appliesTo, weekdaysOnly, hideUnavailableDays }: Props) {
   const [year, month, day] = value.split("-");
   return (
     <div className="min-w-0">
@@ -71,13 +72,13 @@ export default function RequestedShipDate({ value, min, onChange, error, applies
           </button>
         )}
       </div>
-      {hideUnavailableDays ? <AvailableDatePicker value={value} min={min} onChange={onChange} error={error} /> : <input id="requested-ship-date" name="requestedShipDate" type="date"
+      {hideUnavailableDays ? <AvailableDatePicker weekdaysOnly={weekdaysOnly} value={value} min={min} onChange={onChange} error={error} /> : <input id="requested-ship-date" name="requestedShipDate" type="date"
         className="ds-input min-w-0 max-w-full" value={value} min={min}
         onChange={e => onChange(e.target.value)} aria-invalid={!!error}
         aria-describedby={error ? "ship-date-hint ship-date-error" : "ship-date-hint"} />}
       {error && <p id="ship-date-error" role="alert" data-field-error className="mt-1.5 text-xs text-red-700">{error}</p>}
       <p id="ship-date-hint" className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-        {hideUnavailableDays && <span className="block">토·일요일은 출고하지 않습니다.</span>}
+        {weekdaysOnly && <span className="block">토·일요일은 출고하지 않습니다.</span>}
         {appliesTo && <strong className="block mb-1">희망일 적용 상품 · {appliesTo.join(", ")}<br />이미 선택한 다른 상품의 출고일은 바뀌지 않아요.</strong>}
         {value && !error ? (
           <>{year}년 {Number(month)}월 {Number(day)}일에 출고를 요청해요.<br />실제 출고일은 달라질 수 있어요.</>

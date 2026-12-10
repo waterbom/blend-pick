@@ -1,3 +1,4 @@
+import { crabWeekdaysOnly, weekendDelay } from "@/lib/requested-ship-date";
 import type { PoolClient } from "pg";
 import { ApiError } from "@/lib/api-errors";
 import { isShipDay, type ShipConfig, type ShipState } from "@/lib/ship-dates";
@@ -11,7 +12,7 @@ export async function loadShipDates(db: DB, productId: string, previewOnly=false
     FROM products_shop p LEFT JOIN product_ship_slots s ON s.product_id=p.id AND (p.ship_dates_enabled OR $2::boolean) AND s.listed
     WHERE p.id=$1 ORDER BY s.ship_date`, [productId,previewOnly]);
   if (!previewOnly && !rows[0]?.ship_dates_enabled) return null;
-  return rows.filter(r=>r.date).map(r=>({optionId:r.optionId,date:r.date,cutoff:new Date(r.cutoff).toISOString(),remaining:r.remaining,state:r.state}));
+  return rows.filter(r=>r.date && !(crabWeekdaysOnly(productId) && weekendDelay(r.date))).map(r=>({optionId:r.optionId,date:r.date,cutoff:new Date(r.cutoff).toISOString(),remaining:r.remaining,state:r.state}));
 }
 
 export async function saveShipDates(db: DB, productId: string, enabled: boolean, rows: Row[], revision: number, editDate?: string) {
