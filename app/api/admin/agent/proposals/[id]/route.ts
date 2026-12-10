@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { withApiErrors, readJsonObject } from '@/lib/api-errors';
 import shopPool from '@/lib/db-shop';
-import { agentAdmin, agentSender } from '@/lib/agent/server';
+import { agentActor, agentSender } from '@/lib/agent/server';
 import { EMAIL, mailHash, renderMail } from '@/lib/agent/proposal';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -9,12 +9,12 @@ const ID = /^\d{1,18}$/;
 
 // 제안서 한 건과, 보낼 수 있으면 실제로 나갈 최종 메일(광고 표시·수신거부 포함)과 그 확인값.
 async function handleGET(_: Request, { params }: Ctx) {
-  const ctx = await agentAdmin();
+  const ctx = await agentActor();
   if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { id } = await params;
   if (!ID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const { rows } = await shopPool.query(
-    `SELECT p.id::text,p.product_id::text,p.username,p.to_email,p.subject,p.body,p.dm_text,p.terms,p.status,p.last_error,p.sent_at,ps.name product_name
+    `SELECT p.id::text,p.product_id::text,p.username,p.to_email,p.subject,p.body,p.dm_text,p.terms,p.status,p.last_error,p.sent_at,p.created_by_name,p.approved_by_name,ps.name product_name
        FROM agent_proposals p LEFT JOIN products_shop ps ON ps.id=p.product_id WHERE p.id=$1 AND p.site=$2`, [id, ctx.site]);
   const p = rows[0];
   if (!p) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -28,7 +28,7 @@ async function handleGET(_: Request, { params }: Ctx) {
 }
 
 async function handlePATCH(req: Request, { params }: Ctx) {
-  const ctx = await agentAdmin();
+  const ctx = await agentActor();
   if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { id } = await params;
   if (!ID.test(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -60,8 +60,10 @@ async function handlePATCH(req: Request, { params }: Ctx) {
         sent_at=CASE WHEN $4 IN ('sent','dm_copied') THEN COALESCE(sent_at,NOW()) ELSE NULL END,
         approved_at=CASE WHEN $4='draft' THEN NULL ELSE approved_at END,
         approved_hash=CASE WHEN $4='draft' THEN NULL ELSE approved_hash END,
+        approved_by=CASE WHEN $4='draft' THEN NULL WHEN $4='dm_copied' THEN $5 ELSE approved_by END,
+        approved_by_name=CASE WHEN $4='draft' THEN NULL WHEN $4='dm_copied' THEN $6 ELSE approved_by_name END,
         last_error=CASE WHEN $4='draft' THEN NULL ELSE last_error END,updated_at=NOW()
-      WHERE id=$1 AND site=$2 AND status = ANY($3::text[]) RETURNING id`, [id, ctx.site, move[0], move[1]]);
+      WHERE id=$1 AND site=$2 AND status = ANY($3::text[]) RETURNING id`, [id, ctx.site, move[0], move[1], ctx.actor.id, ctx.actor.name]);
   return NextResponse.json({ ok: Boolean(r.rowCount) }, { status: r.rowCount ? 200 : 409 });
 }
 

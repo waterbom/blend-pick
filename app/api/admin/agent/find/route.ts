@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { withApiErrors, readJsonObject } from '@/lib/api-errors';
 import shopPool from '@/lib/db-shop';
-import { agentAdmin, agentInstagram, agentLlm, influencerSeeds, loadAgentProduct } from '@/lib/agent/server';
+import { agentActor, agentInstagram, agentLlm, influencerSeeds, loadAgentProduct } from '@/lib/agent/server';
 import { findCreators } from '@/lib/agent/finder';
 import { parseUsernameList, productKeywords } from '@/lib/agent/creators';
 import { consumeRateLimit, rateLimitResponse } from '@/lib/request-rate-limit';
@@ -12,9 +12,9 @@ function count(value: unknown, fallback: number) {
 }
 
 async function handlePOST(req: Request) {
-  const ctx = await agentAdmin();
+  const ctx = await agentActor();
   if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const rate = consumeRateLimit(req, 'agent-find', 6, 60_000, ctx.admin.id);
+  const rate = consumeRateLimit(req, 'agent-find', 6, 60_000, ctx.actor.id);
   if (!rate.allowed) return rateLimitResponse(rate.retryAfter);
   const b = await readJsonObject(req);
   const product = await loadAgentProduct(ctx.site, String(b.productId ?? ''));

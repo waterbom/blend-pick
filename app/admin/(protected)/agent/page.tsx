@@ -5,5 +5,5 @@ import AgentWindow from '@/components/admin/agent/AgentWindow';
 export const metadata: Metadata = { title: '업무 보조 · 블랜드픽 관리자', robots: { index: false, follow: false } };
 
 export default function AgentWindowPage() {
-  return <AgentWindow />;
+  return <AgentWindow link={{ href: '/admin', label: '관리자 열기', newTab: true }} />;
 }

@@ -1,7 +1,8 @@
-// 에이전트 API 들이 함께 쓰는 서버 연결부: 관리자 확인, 상품 읽기, 외부 서비스 연결.
+// 에이전트 API 들이 함께 쓰는 서버 연결부: 관리자·직원 확인, 상품 읽기, 외부 서비스 연결.
 import nodemailer from 'nodemailer';
 import { cookies, headers } from 'next/headers';
-import { verifyAdminToken } from '@/lib/auth';
+import { verifyAdminToken, verifyToken } from '@/lib/auth';
+import { staffActor, type AgentActor } from '@/lib/agent/staff';
 import { currentAdminSite, adminProductScopeSql } from '@/lib/admin-site';
 import shopPool from '@/lib/db-shop';
 import osPool from '@/lib/db';
@@ -11,13 +12,21 @@ import { senderConfig, type MailTransport, type SenderConfig } from '@/lib/agent
 import type { SiteKey } from '@/lib/sites';
 import type { Row } from '@/lib/agent/db';
 
-export async function agentAdmin() {
-  const token = (await cookies()).get('admin_token')?.value;
-  if (!token) return null;
-  const admin = await verifyAdminToken(token);
-  if (!admin) return null;
+/**
+ * 패널을 쓰는 사람. 관리자 로그인 또는 이 사이트에 등록된 직원(회원 로그인)만 통과한다.
+ * 사이트는 접속 도메인으로 정해지고, 직원은 등록된 사이트에서만 쓸 수 있다.
+ */
+export async function agentActor(): Promise<{ actor: AgentActor; site: SiteKey } | null> {
+  const jar = await cookies();
   const site = (await currentAdminSite()).key;
-  return { admin, site };
+  const adminToken = jar.get('admin_token')?.value;
+  const admin = adminToken ? await verifyAdminToken(adminToken) : null;
+  if (admin) return { actor: { kind: 'admin', id: `admin:${admin.id}`, name: admin.name || '관리자' }, site };
+  const memberToken = jar.get('shop_token')?.value;
+  const member = memberToken ? await verifyToken(memberToken) : null;
+  if (!member) return null;
+  const actor = await staffActor(shopPool, osPool, site, member.id);
+  return actor ? { actor, site } : null;
 }
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -64,3 +64,19 @@ CREATE TABLE IF NOT EXISTS agent_suppressions (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (site, value)
 );
+
+-- 업무 보조만 쓰는 직원. 사이트 회원 계정(shop_users.id)을 관리자가 사이트별로 등록한다.
+CREATE TABLE IF NOT EXISTS agent_staff (
+  site text NOT NULL,
+  user_id text NOT NULL,
+  email text NOT NULL,
+  name text,
+  added_by text NOT NULL,
+  added_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (site, user_id)
+);
+
+-- 누가 쓰고 누가 보냈는지 화면에 보여 줄 이름. id 는 created_by / approved_by 에 남는다.
+ALTER TABLE agent_proposals ADD COLUMN IF NOT EXISTS created_by_name text;
+ALTER TABLE agent_proposals ADD COLUMN IF NOT EXISTS approved_by_name text;
+ALTER TABLE agent_creators ADD COLUMN IF NOT EXISTS contact_confirmed_by_name text;

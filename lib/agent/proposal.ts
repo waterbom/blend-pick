@@ -100,7 +100,7 @@ export function seoulDayStart(now: Date): Date {
 
 export async function sendProposal(
   deps: { pool: Queryable; transport: MailTransport; now?: () => Date },
-  req: { site: string; id: string; adminId: string; confirmHash: string; cfg: SenderConfig },
+  req: { site: string; id: string; approver: { id: string; name: string }; confirmHash: string; cfg: SenderConfig },
 ): Promise<SendResult> {
   const { pool } = deps;
   const { rows } = await pool.query('SELECT * FROM agent_proposals WHERE id=$1 AND site=$2', [req.id, req.site]);
@@ -119,11 +119,11 @@ export async function sendProposal(
 
   const dayStart = seoulDayStart(deps.now?.() ?? new Date());
   const claimed = await pool.query(
-    `UPDATE agent_proposals SET status='sending',approved_by=$3,approved_hash=$4,approved_at=NOW(),updated_at=NOW()
+    `UPDATE agent_proposals SET status='sending',approved_by=$3,approved_by_name=$10,approved_hash=$4,approved_at=NOW(),updated_at=NOW()
       WHERE id=$1 AND site=$2 AND status='draft' AND subject=$5 AND body=$6 AND to_email=$7
         AND (SELECT COUNT(*) FROM agent_proposals WHERE site=$2 AND approved_at >= $8) < $9
       RETURNING id`,
-    [req.id, req.site, req.adminId, req.confirmHash, p.subject, p.body, p.to_email, dayStart, req.cfg.dailyLimit]);
+    [req.id, req.site, req.approver.id, req.confirmHash, p.subject, p.body, p.to_email, dayStart, req.cfg.dailyLimit, req.approver.name]);
   if (!claimed.rows.length) {
     const sent = await pool.query('SELECT COUNT(*)::int n FROM agent_proposals WHERE site=$1 AND approved_at >= $2', [req.site, dayStart]);
     if (Number(sent.rows[0]?.n) >= req.cfg.dailyLimit) return { ok: false, status: 429, error: `오늘 보낼 수 있는 ${req.cfg.dailyLimit}통을 모두 보냈어요. 내일 다시 보내 주세요.` };

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { withApiErrors, readJsonObject } from '@/lib/api-errors';
 import shopPool from '@/lib/db-shop';
-import { agentAdmin, agentLlm, agentSender, loadAgentProduct } from '@/lib/agent/server';
+import { agentActor, agentLlm, agentSender, loadAgentProduct } from '@/lib/agent/server';
 import { normalizeUsername } from '@/lib/agent/creators';
 import { templateDraft, type ProposalInput } from '@/lib/agent/claude';
 import { EMAIL } from '@/lib/agent/proposal';
@@ -9,10 +9,10 @@ import { EMAIL } from '@/lib/agent/proposal';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 async function handleGET() {
-  const ctx = await agentAdmin();
+  const ctx = await agentActor();
   if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { rows } = await shopPool.query(
-    `SELECT p.id::text,p.username,p.to_email,p.subject,p.status,p.created_at,p.sent_at,p.last_error,ps.name product_name
+    `SELECT p.id::text,p.username,p.to_email,p.subject,p.status,p.created_at,p.sent_at,p.last_error,p.created_by_name,p.approved_by_name,ps.name product_name
        FROM agent_proposals p LEFT JOIN products_shop ps ON ps.id=p.product_id
       WHERE p.site=$1 ORDER BY p.created_at DESC LIMIT 50`, [ctx.site]);
   return NextResponse.json(rows, { headers: { 'Cache-Control': 'no-store' } });
@@ -20,7 +20,7 @@ async function handleGET() {
 
 // 제안서 초안 만들기. 보내지는 않는다.
 async function handlePOST(req: Request) {
-  const ctx = await agentAdmin();
+  const ctx = await agentActor();
   if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const b = await readJsonObject(req);
   const product = await loadAgentProduct(ctx.site, String(b.productId ?? ''));
@@ -57,10 +57,10 @@ async function handlePOST(req: Request) {
   }
   const toEmail = typedEmail ?? creator?.contact_email ?? null;
   const { rows } = await shopPool.query(
-    `INSERT INTO agent_proposals(site,product_id,username,to_email,subject,body,dm_text,terms,created_by)
-     VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8::jsonb,$9) RETURNING id::text`,
+    `INSERT INTO agent_proposals(site,product_id,username,to_email,subject,body,dm_text,terms,created_by,created_by_name)
+     VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8::jsonb,$9,$10) RETURNING id::text`,
     [ctx.site, product.id, username, toEmail, draft.subject, draft.body, draft.dm,
-      JSON.stringify({ commissionRate: rate, startDate, endDate, note }), ctx.admin.id]);
+      JSON.stringify({ commissionRate: rate, startDate, endDate, note }), ctx.actor.id, ctx.actor.name]);
   return NextResponse.json({ id: rows[0].id, notice }, { status: 201 });
 }
 

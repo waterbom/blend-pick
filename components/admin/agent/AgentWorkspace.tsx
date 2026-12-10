@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import s from './agent.module.css';
 
-type Status = { instagram: boolean; claude: boolean; mail: boolean; dailyLimit: number | null; sentToday: number };
+type Status = { instagram: boolean; claude: boolean; mail: boolean; dailyLimit: number | null; sentToday: number; actor: { kind: 'admin' | 'staff'; name: string } };
 type Product = { id: string; name: string; brand: string | null; category: string | null; defaultCommission: number | null; mainImage: string | null };
 type Creator = {
   username: string; source: string; followers: number | null; avgEngagement: number | null; groupbuyPosts: number;
@@ -11,11 +11,12 @@ type Creator = {
 };
 type Proposal = {
   id: string; product_id: string; product_name: string | null; username: string; to_email: string | null; subject: string; body: string;
-  dm_text: string; status: string; last_error: string | null; canSend: boolean;
+  dm_text: string; status: string; last_error: string | null; canSend: boolean; created_by_name: string | null; approved_by_name: string | null;
   preview: { to: string; subject: string; text: string; hash: string } | null;
 };
-type HistoryRow = { id: string; username: string; product_name: string | null; status: string; created_at: string; subject: string };
-type Tab = 'find' | 'proposal' | 'history';
+type HistoryRow = { id: string; username: string; product_name: string | null; status: string; created_at: string; subject: string; created_by_name: string | null; approved_by_name: string | null };
+type StaffRow = { userId: string; email: string; name: string | null; addedAt: string };
+type Tab = 'find' | 'proposal' | 'history' | 'staff';
 
 const SOURCE: Record<string, string> = { seed: '등록된 인플루언서', manual: '직접 입력', tagged: '우리 계정 태그', mention: '함께 언급된 계정', web: '웹 검색' };
 const STATUS: Record<string, string> = { draft: '초안', sending: '보내는 중', sent: '메일 보냄', failed: '보내기 실패', review: '확인 필요', dm_copied: 'DM 보냄' };
@@ -60,6 +61,7 @@ export default function AgentWorkspace() {
       <button role="tab" aria-selected={tab === 'find'} onClick={() => setTab('find')}>인플루언서 찾기</button>
       <button role="tab" aria-selected={tab === 'proposal'} onClick={() => setTab('proposal')}>제안서</button>
       <button role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')}>보낸 기록</button>
+      {status?.actor.kind === 'admin' && <button role="tab" aria-selected={tab === 'staff'} onClick={() => setTab('staff')}>직원</button>}
     </div>
     <div className={s.body} role="tabpanel">
       {tab === 'find' && <FindTab products={products} productId={productId} setProductId={setProductId}
@@ -68,6 +70,7 @@ export default function AgentWorkspace() {
         creator={draftFor} proposalId={proposalId} setProposalId={setProposalId} onSent={refreshStatus}
         onNew={() => { setDraftFor(null); setProposalId(null); }} />}
       {tab === 'history' && <HistoryTab onOpen={id => { setProposalId(id); setTab('proposal'); }} />}
+      {tab === 'staff' && status?.actor.kind === 'admin' && <StaffTab />}
     </div>
   </>;
 }
@@ -240,7 +243,7 @@ function ProposalTab({ products, product, productId, setProductId, creator, prop
 
   const draft = p.status === 'draft';
   return <>
-    <p className={s.meta}>{p.product_name ?? '상품'} · <a href={`https://www.instagram.com/${p.username}/`} target="_blank" rel="noopener noreferrer">@{p.username}</a> · <b className={s[`status_${p.status}`]}>{STATUS[p.status] ?? p.status}</b></p>
+    <p className={s.meta}>{p.product_name ?? '상품'} · <a href={`https://www.instagram.com/${p.username}/`} target="_blank" rel="noopener noreferrer">@{p.username}</a> · <b className={s[`status_${p.status}`]}>{STATUS[p.status] ?? p.status}</b>{p.created_by_name ? ` · 작성 ${p.created_by_name}` : ''}{p.approved_by_name ? ` · 보냄 ${p.approved_by_name}` : ''}</p>
     {notice && <p className={s.ok}>{notice}</p>}
     {error && <p className={s.error} role="alert">{error}</p>}
     {p.status === 'review' && <p className={s.note}>보냈는지 확실하지 않아요. Gmail 보낸편지함에서 이 메일을 찾아 본 뒤 아래에서 골라 주세요.</p>}
@@ -291,8 +294,56 @@ function HistoryTab({ onOpen }: { onOpen: (id: string) => void }) {
   if (!rows.length) return <p className={s.empty}>아직 만든 제안서가 없어요.</p>;
   return <div className={s.history}>
     {rows.map(r => <button key={r.id} onClick={() => onOpen(r.id)}>
-      <div className={s.meta}>{new Date(r.created_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })} · {r.product_name ?? '상품'} · <b className={s[`status_${r.status}`]}>{STATUS[r.status] ?? r.status}</b></div>
+      <div className={s.meta}>{new Date(r.created_at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })} · {r.product_name ?? '상품'} · <b className={s[`status_${r.status}`]}>{STATUS[r.status] ?? r.status}</b>{(r.approved_by_name ?? r.created_by_name) ? ` · ${r.approved_by_name ?? r.created_by_name}` : ''}</div>
       <div><b>@{r.username}</b> {r.subject}</div>
     </button>)}
   </div>;
+}
+
+// 관리자만 보는 직원 명단. 직원은 사이트 회원으로 가입한 뒤 이 사이트 주소의 /agent 에서 패널을 쓴다.
+function StaffTab() {
+  const [rows, setRows] = useState<StaffRow[] | null>(null);
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [origin, setOrigin] = useState('');
+  useEffect(() => {
+    let live = true;
+    api<StaffRow[]>('/api/admin/agent/staff').then(r => { if (live) setRows(r); }).catch(e => { if (live) setError((e as Error).message); });
+    queueMicrotask(() => { if (live) setOrigin(window.location.origin); });
+    return () => { live = false; };
+  }, []);
+  async function add() {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const added = await api<StaffRow>('/api/admin/agent/staff', { method: 'POST', body: JSON.stringify({ email }) });
+      setRows(list => [...(list ?? []).filter(r => r.userId !== added.userId), added]);
+      setEmail(''); setNotice(`${added.name ?? added.email}님을 직원으로 등록했어요.`);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  async function remove(r: StaffRow) {
+    if (!window.confirm(`${r.name ?? r.email}님을 직원에서 뺄까요? 바로 패널을 쓸 수 없게 돼요.`)) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await api('/api/admin/agent/staff', { method: 'DELETE', body: JSON.stringify({ userId: r.userId, confirmed: true }) });
+      setRows(list => (list ?? []).filter(x => x.userId !== r.userId));
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  return <>
+    <p className={s.hint}>직원은 사이트에 회원가입한 계정으로 로그인한 뒤 <b>{origin || ''}/agent</b> 에서 패널을 써요. 주문·정산·고객 정보가 있는 관리자 화면은 볼 수 없어요.</p>
+    <div className={s.row}>
+      <label className={s.field}><span>직원 회원 이메일</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="가입할 때 쓴 이메일" /></label>
+    </div>
+    <button className={s.primary} disabled={busy || !email.trim()} onClick={add}>직원으로 등록</button>
+    {notice && <p className={s.ok}>{notice}</p>}
+    {error && <p className={s.error} role="alert">{error}</p>}
+    {!rows ? <p className={s.empty}>불러오는 중…</p> : !rows.length ? <p className={s.empty}>등록된 직원이 없어요.</p> :
+      <ul className={s.staffList}>
+        {rows.map(r => <li key={r.userId}>
+          <div><b>{r.name ?? r.email}</b><div className={s.meta}>{r.email} · {new Date(r.addedAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })} 등록</div></div>
+          <button className={s.secondary} disabled={busy} onClick={() => remove(r)}>빼기</button>
+        </li>)}
+      </ul>}
+  </>;
 }

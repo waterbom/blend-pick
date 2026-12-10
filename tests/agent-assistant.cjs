@@ -34,8 +34,12 @@ function fakeInstagram(map, opts = {}) {
 
 const baseReq = {site: 'blendpick', productId: PRODUCT, product, keywords: ['실리콘', '주방', '조리도구'], manual: [], minFollowers: 10000, maxFollowers: 300000, useWeb: false};
 
-before(async () => { await db.exec(SQL); });
-beforeEach(async () => { await db.exec('TRUNCATE agent_creators, agent_matches, agent_proposals, agent_suppressions'); });
+before(async () => {
+  await db.exec(SQL);
+  // 회원 계정은 운영에선 OS DB 에 있다. 시험에서는 같은 PGlite 에 최소 열만 만든다.
+  await db.exec(`CREATE TABLE shop_users (id uuid PRIMARY KEY, email text, name text, is_active boolean, is_verified boolean)`);
+});
+beforeEach(async () => { await db.exec('TRUNCATE agent_creators, agent_matches, agent_proposals, agent_suppressions, agent_staff, shop_users'); });
 after(() => db.close());
 
 test('migration runs twice without touching saved rows', async () => {
@@ -140,16 +144,16 @@ test('a mail goes out only for the exact text the staff confirmed, once', async 
   const id = await draftRow();
   let sends = 0;
   const transport = async () => { sends++; return {ok: true}; };
-  const stale = await proposal.sendProposal({pool, transport}, {site: 'blendpick', id, adminId: 'admin', confirmHash: 'f'.repeat(64), cfg});
+  const stale = await proposal.sendProposal({pool, transport}, {site: 'blendpick', id, approver: {id: 'admin:1', name: '관리자'}, confirmHash: 'f'.repeat(64), cfg});
   assert.equal(stale.status, 409);
   assert.equal(sends, 0);
   const hash = await hashOf(id);
-  assert.deepEqual(await proposal.sendProposal({pool, transport}, {site: 'blendpick', id, adminId: 'admin', confirmHash: hash, cfg}), {ok: true, status: 'sent'});
-  assert.equal((await proposal.sendProposal({pool, transport}, {site: 'blendpick', id, adminId: 'admin', confirmHash: hash, cfg})).status, 409);
+  assert.deepEqual(await proposal.sendProposal({pool, transport}, {site: 'blendpick', id, approver: {id: 'admin:1', name: '관리자'}, confirmHash: hash, cfg}), {ok: true, status: 'sent'});
+  assert.equal((await proposal.sendProposal({pool, transport}, {site: 'blendpick', id, approver: {id: 'admin:1', name: '관리자'}, confirmHash: hash, cfg})).status, 409);
   assert.equal(sends, 1);
-  const row = (await pool.query('SELECT status,approved_by,approved_hash FROM agent_proposals WHERE id=$1', [id])).rows[0];
-  assert.deepEqual([row.status, row.approved_by, row.approved_hash], ['sent', 'admin', hash]);
-  const other = await proposal.sendProposal({pool, transport}, {site: 'sanjipick', id, adminId: 'admin', confirmHash: hash, cfg});
+  const row = (await pool.query('SELECT status,approved_by,approved_by_name,approved_hash FROM agent_proposals WHERE id=$1', [id])).rows[0];
+  assert.deepEqual([row.status, row.approved_by, row.approved_by_name, row.approved_hash], ['sent', 'admin:1', '관리자', hash]);
+  const other = await proposal.sendProposal({pool, transport}, {site: 'sanjipick', id, approver: {id: 'admin:1', name: '관리자'}, confirmHash: hash, cfg});
   assert.equal(other.status, 404);
 });
 
@@ -158,20 +162,20 @@ test('suppressed addresses, the daily limit and unclear results stop or park the
   const ok = async () => { sends++; return {ok: true}; };
   await pool.query("INSERT INTO agent_suppressions(site,value,reason) VALUES('blendpick','no@mail.com','unsubscribe'),('blendpick','@blocked','manual')");
   const a = await draftRow('no@mail.com');
-  assert.equal((await proposal.sendProposal({pool, transport: ok}, {site: 'blendpick', id: a, adminId: 'admin', confirmHash: await hashOf(a), cfg})).status, 409);
+  assert.equal((await proposal.sendProposal({pool, transport: ok}, {site: 'blendpick', id: a, approver: {id: 'admin:1', name: '관리자'}, confirmHash: await hashOf(a), cfg})).status, 409);
   const b = await draftRow('ok@mail.com', 'blocked');
-  assert.equal((await proposal.sendProposal({pool, transport: ok}, {site: 'blendpick', id: b, adminId: 'admin', confirmHash: await hashOf(b), cfg})).status, 409);
+  assert.equal((await proposal.sendProposal({pool, transport: ok}, {site: 'blendpick', id: b, approver: {id: 'admin:1', name: '관리자'}, confirmHash: await hashOf(b), cfg})).status, 409);
   assert.equal(sends, 0);
 
   const c = await draftRow('c@mail.com');
-  const unclear = await proposal.sendProposal({pool, transport: async () => { throw Error('socket'); }}, {site: 'blendpick', id: c, adminId: 'admin', confirmHash: await hashOf(c), cfg});
+  const unclear = await proposal.sendProposal({pool, transport: async () => { throw Error('socket'); }}, {site: 'blendpick', id: c, approver: {id: 'admin:1', name: '관리자'}, confirmHash: await hashOf(c), cfg});
   assert.equal(unclear.outcome, 'review');
   assert.equal((await pool.query('SELECT status FROM agent_proposals WHERE id=$1', [c])).rows[0].status, 'review');
   const d = await draftRow('d@mail.com');
-  const rejected = await proposal.sendProposal({pool, transport: async () => ({ok: false, definite: true, code: 'SMTP_550'})}, {site: 'blendpick', id: d, adminId: 'admin', confirmHash: await hashOf(d), cfg});
+  const rejected = await proposal.sendProposal({pool, transport: async () => ({ok: false, definite: true, code: 'SMTP_550'})}, {site: 'blendpick', id: d, approver: {id: 'admin:1', name: '관리자'}, confirmHash: await hashOf(d), cfg});
   assert.equal(rejected.outcome, 'failed');
   const e = await draftRow('e@mail.com');
-  const limited = await proposal.sendProposal({pool, transport: ok}, {site: 'blendpick', id: e, adminId: 'admin', confirmHash: await hashOf(e), cfg});
+  const limited = await proposal.sendProposal({pool, transport: ok}, {site: 'blendpick', id: e, approver: {id: 'admin:1', name: '관리자'}, confirmHash: await hashOf(e), cfg});
   assert.equal(limited.status, 429, 'two approvals today already used the limit of 2');
   assert.equal(sends, 0);
 });
@@ -201,12 +205,12 @@ test('Claude helpers parse structured output, flag refusals, and the template ne
 
 test('send route needs a signed-in admin and an explicit confirmation', async () => {
   let ctx = null;
-  const mocks = {'@/lib/db-shop': pool, '@/lib/agent/server': {agentAdmin: async () => ctx, agentSender: async () => cfg, gmailTransport: () => async () => ({ok: true})}};
+  const mocks = {'@/lib/db-shop': pool, '@/lib/agent/server': {agentActor: async () => ctx, agentSender: async () => cfg, gmailTransport: () => async () => ({ok: true})}};
   const route = load('app/api/admin/agent/proposals/[id]/send/route.ts', mocks);
   const id = await draftRow();
   const call = body => route.POST(new Request('https://shop.example.com/x', {method: 'POST', body: JSON.stringify(body)}), {params: Promise.resolve({id})});
   assert.equal((await call({confirmed: true, confirmHash: await hashOf(id)})).status, 401);
-  ctx = {admin: {id: 'admin'}, site: 'blendpick'};
+  ctx = {actor: {kind: 'staff', id: 'staff:u1', name: '김직원'}, site: 'blendpick'};
   assert.equal((await call({confirmHash: await hashOf(id)})).status, 400);
   assert.equal((await call({confirmed: true, confirmHash: await hashOf(id)})).status, 200);
 });
@@ -220,4 +224,88 @@ test('unsubscribe link adds the address to the do-not-contact list', async () =>
   assert.equal((await route.POST(new Request(url, {method: 'POST', headers: {'x-real-ip': '1.1.1.1'}}))).status, 200);
   assert.deepEqual((await pool.query('SELECT value,reason FROM agent_suppressions')).rows, [{value: 'creator@mail.com', reason: 'unsubscribe'}]);
   assert.equal((await route.POST(new Request(url.replace(/t=[^&]+/, 't=bad'), {method: 'POST', headers: {'x-real-ip': '1.1.1.2'}}))).status, 400);
+});
+
+const staff = load('lib/agent/staff.ts');
+const U1 = '00000000-0000-4000-8000-000000000001';
+const U2 = '00000000-0000-4000-8000-000000000002';
+const U3 = '00000000-0000-4000-8000-000000000003';
+async function members() {
+  await pool.query(`INSERT INTO shop_users(id,email,name,is_active,is_verified) VALUES
+    ($1,'kim@team.kr','김직원',true,true), ($2,'lee@team.kr','이대기',true,false), ($3,'park@team.kr','박정지',false,true)`, [U1, U2, U3]);
+}
+const admin = {kind: 'admin', id: 'admin:1', name: '대표'};
+
+test('only verified, active members can be added as staff, per site', async () => {
+  await members();
+  assert.equal((await staff.addStaff(pool, pool, 'blendpick', 'nobody@team.kr', admin)).status, 404);
+  assert.equal((await staff.addStaff(pool, pool, 'blendpick', 'lee@team.kr', admin)).status, 409);
+  assert.equal((await staff.addStaff(pool, pool, 'blendpick', 'park@team.kr', admin)).status, 409);
+  assert.equal((await staff.addStaff(pool, pool, 'blendpick', 'not an email', admin)).status, 400);
+  const added = await staff.addStaff(pool, pool, 'blendpick', ' Kim@Team.kr ', admin);
+  assert.equal(added.ok, true);
+  assert.deepEqual([added.staff.userId, added.staff.email, added.staff.name], [U1, 'kim@team.kr', '김직원']);
+  await staff.addStaff(pool, pool, 'blendpick', 'kim@team.kr', admin);
+  assert.equal((await staff.listStaff(pool, 'blendpick')).length, 1);
+  assert.deepEqual(await staff.listStaff(pool, 'sanjipick'), []);
+
+  assert.deepEqual(await staff.staffActor(pool, pool, 'blendpick', U1), {kind: 'staff', id: `staff:${U1}`, name: '김직원'});
+  assert.equal(await staff.staffActor(pool, pool, 'sanjipick', U1), null, 'staff of one site cannot use the other');
+  assert.equal(await staff.staffActor(pool, pool, 'blendpick', U2), null);
+  await pool.query('UPDATE shop_users SET is_active=false WHERE id=$1', [U1]);
+  assert.equal(await staff.staffActor(pool, pool, 'blendpick', U1), null, 'a blocked member loses access at once');
+  await pool.query('UPDATE shop_users SET is_active=true WHERE id=$1', [U1]);
+  assert.equal(await staff.removeStaff(pool, 'blendpick', U1), true);
+  assert.equal(await staff.staffActor(pool, pool, 'blendpick', U1), null, 'removed staff lose access at once');
+});
+
+test('the panel lets in the admin and registered staff only', async () => {
+  await members();
+  await staff.addStaff(pool, pool, 'blendpick', 'kim@team.kr', admin);
+  let jar = {};
+  const server = load('lib/agent/server.ts', {
+    'next/headers': {cookies: async () => ({get: k => jar[k] ? {value: jar[k]} : undefined}), headers: async () => new Headers()},
+    '@/lib/auth': {verifyAdminToken: async t => t === 'admin-ok' ? {id: '1', email: 'admin@blendpick.com', name: '대표'} : null,
+      verifyToken: async t => t.startsWith('member:') ? {id: t.slice(7), role: 'customer'} : null},
+    '@/lib/admin-site': {currentAdminSite: async () => ({key: 'blendpick'}), adminProductScopeSql: () => ({sql: 'true', param: []})},
+    '@/lib/db-shop': pool, '@/lib/db': pool,
+  });
+  assert.equal(await server.agentActor(), null);
+  jar = {admin_token: 'admin-ok'};
+  assert.deepEqual(await server.agentActor(), {actor: {kind: 'admin', id: 'admin:1', name: '대표'}, site: 'blendpick'});
+  jar = {admin_token: 'forged', shop_token: `member:${U1}`};
+  assert.deepEqual(await server.agentActor(), {actor: {kind: 'staff', id: `staff:${U1}`, name: '김직원'}, site: 'blendpick'});
+  jar = {shop_token: `member:${U3}`};
+  assert.equal(await server.agentActor(), null, 'ordinary members are refused');
+});
+
+test('staff list is admin-only, and the staff page sends people to the right place', async () => {
+  await members();
+  let ctx = {actor: {kind: 'staff', id: `staff:${U1}`, name: '김직원'}, site: 'blendpick'};
+  const route = load('app/api/admin/agent/staff/route.ts', {'@/lib/db-shop': pool, '@/lib/db': pool, '@/lib/agent/server': {agentActor: async () => ctx}});
+  const post = body => route.POST(new Request('https://shop.example.com/x', {method: 'POST', body: JSON.stringify(body)}));
+  assert.equal((await post({email: 'kim@team.kr'})).status, 403);
+  ctx = {actor: admin, site: 'blendpick'};
+  assert.equal((await post({email: 'kim@team.kr'})).status, 201);
+  assert.equal((await route.DELETE(new Request('https://shop.example.com/x', {method: 'DELETE', body: JSON.stringify({userId: U1})}))).status, 400);
+  assert.equal((await route.DELETE(new Request('https://shop.example.com/x', {method: 'DELETE', body: JSON.stringify({userId: U1, confirmed: true})}))).status, 200);
+
+  let pageCtx = null; let jar = {};
+  const Window = () => null;
+  const page = load('app/agent/page.tsx', {
+    '@/lib/agent/server': {agentActor: async () => pageCtx},
+    'next/headers': {cookies: async () => ({get: k => jar[k] ? {value: jar[k]} : undefined})},
+    'next/navigation': {redirect: url => { throw Error(`REDIRECT:${url}`); }},
+    '@/components/admin/agent/AgentWindow': Window, '@/components/admin/agent/agent.module.css': {},
+  }).default;
+  await assert.rejects(page(), /REDIRECT:\/login\?redirect=%2Fagent/);
+  pageCtx = {actor: admin, site: 'blendpick'};
+  await assert.rejects(page(), /REDIRECT:\/admin\/agent/);
+  pageCtx = {actor: ctx.actor, site: 'blendpick'};
+  pageCtx.actor = {kind: 'staff', id: `staff:${U1}`, name: '김직원'};
+  const shown = await page();
+  assert.equal(shown.props.children.type, Window);
+  pageCtx = null; jar = {shop_token: 'member'};
+  const refused = JSON.stringify(await page());
+  assert.match(refused, /직원으로 등록해 달라고/);
 });
