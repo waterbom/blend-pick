@@ -15,6 +15,11 @@ function calendarDay(value: string) {
   return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value;
 }
 
+function weekendDelay(value: string) {
+  const weekday = new Date(value).getUTCDay();
+  return weekday === 6 ? 2 : weekday === 0 ? 1 : 0;
+}
+
 export function earliestShipDate(items: ShipItem[] = [], now = Date.now(), site?: SiteKey) {
   let first = kstDayKey(now);
   if (site === "sanjipick" && first < "2026-12-11") first = "2026-12-11";
@@ -22,12 +27,14 @@ export function earliestShipDate(items: ShipItem[] = [], now = Date.now(), site?
     const date = item.expected_ship_date?.slice(0, 10);
     if (!item.is_addon && date && date > first && calendarDay(date)) first = date;
   }
-  return first;
+  const delay = site === "sanjipick" ? weekendDelay(first) : 0;
+  return delay ? new Date(Date.parse(first) + delay * 86400000).toISOString().slice(0, 10) : first;
 }
 
-export function shipDateError(value: string, min: string) {
+export function shipDateError(value: string, min: string, site?: SiteKey) {
   if (!value) return "";
   if (!calendarDay(value)) return "희망 출고일을 다시 선택해 주세요.";
+  if (site === "sanjipick" && weekendDelay(value)) return "출고일은 평일만 선택할 수 있어요.";
   return value < min ? `${min}부터 출고를 요청할 수 있어요.` : "";
 }
 

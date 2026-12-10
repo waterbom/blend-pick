@@ -119,7 +119,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
       const restored=restoreCheckoutForm(sessionStorage.getItem(CHECKOUT_DRAFT_KEY),form);
       const flexible = data.items.filter(i => !i.is_addon && !i.ship_date);
       if (restored && (restored.shipDateFor !== shipDateProducts(flexible) ||
-          shipDateError(restored.requestedShipDate, earliestShipDate(flexible, Date.now(), site)))) restored.requestedShipDate = "";
+          shipDateError(restored.requestedShipDate, earliestShipDate(flexible, Date.now(), site), site))) restored.requestedShipDate = "";
       if(restored){setForm(restored);setMemoCustom(!!restored.shippingMemo);setDraftNotice('입력하던 배송정보를 복원했습니다. 연락처 인증과 동의는 다시 확인해주세요.');}
       setDraftReady(true);
       const mains=data.items.filter(i=>!i.is_addon);
@@ -175,7 +175,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
     if (!form.customerPhone) errs.customerPhone = "연락처를 입력해주세요.";
     if (phoneVerifyRequired && !phoneVerified) errs.phoneVerify = "비회원 주문은 휴대폰 인증 후 결제할 수 있어요.";
     if (!form.shippingAddress || !form.shippingZipcode) errs.shippingAddress = "주소 검색으로 배송지를 입력해주세요.";
-    const dateError = shipDateError(requestedDate, earliestShipDate(flexibleItems, Date.now(), site));
+    const dateError = shipDateError(requestedDate, earliestShipDate(flexibleItems, Date.now(), site), site);
     if (dateError) errs.requestedShipDate = dateError;
     if (!privacyAgreed) errs.privacy = "개인정보 수집·이용에 동의해주세요.";
     setErrors(errs);

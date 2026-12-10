@@ -24,7 +24,7 @@ export function checkoutContactError(d: Record<string, unknown>, site?: SiteKey)
     }
     if (site === 'sanjipick' && typeof d.shippingMemo === 'string') {
         const date = /^\[희망 출고일 (\d{4}-\d{2}-\d{2})(?: · 출고일 미지정 상품만)?\]/.exec(d.shippingMemo)?.[1];
-        if (date) return shipDateError(date, earliestShipDate([], Date.now(), site)) || null;
+        if (date) return shipDateError(date, earliestShipDate([], Date.now(), site), site) || null;
     }
     return null;
 }

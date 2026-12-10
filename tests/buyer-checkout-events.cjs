@@ -43,9 +43,14 @@ test('ship date uses Korea time and respects the latest scheduled item', () => {
  const now=Date.parse('2026-12-08T15:00:00Z');
  assert.equal(ship.earliestShipDate([],now),'2026-12-09');
  assert.equal(ship.earliestShipDate([],now,'sanjipick'),'2026-12-11');
- assert.equal(ship.earliestShipDate([],Date.parse('2026-12-11T15:00:00Z'),'sanjipick'),'2026-12-12');
+ assert.equal(ship.earliestShipDate([],Date.parse('2026-12-11T15:00:00Z'),'sanjipick'),'2026-12-14');
  assert.ok(ship.shipDateError('2026-12-10',ship.earliestShipDate([],now,'sanjipick')));
  assert.equal(ship.shipDateError('2026-12-11',ship.earliestShipDate([],now,'sanjipick')),'');
+ for(const date of ['2026-12-12','2026-12-13']){
+  assert.ok(ship.shipDateError(date,'2026-12-11','sanjipick'));
+  assert.equal(ship.shipDateError(date,'2026-12-11','blendpick'),'');
+ }
+ assert.equal(ship.shipDateError('2026-12-14','2026-12-11','sanjipick'),'');
  const items=[{expected_ship_date:'2026-12-12'},{expected_ship_date:'2026-12-10'},{is_addon:true,expected_ship_date:'2026-12-15'}];
  const min=ship.earliestShipDate(items,now);
  assert.equal(min,'2026-12-12');
@@ -111,8 +116,9 @@ test('Sanjipick picker renders only eligible days and preserves weekday columns 
  const render=()=>{cursor=0;return nodes(picker.type(picker.props));};
  const byLabel=label=>render().find(n=>n.props['aria-label']===label);
  render().find(n=>n.props.id==='requested-ship-date').props.onClick();
- assert.deepEqual(render().filter(n=>n.props['aria-pressed']!==undefined).map(n=>n.props.children),Array.from({length:21},(_,i)=>11+i));
+ assert.deepEqual(render().filter(n=>n.props['aria-pressed']!==undefined).map(n=>n.props.children),[11,14,15,16,17,18,21,22,23,24,25,28,29,30,31]);
  assert.equal(byLabel('2026년 12월 11일').props.style.gridColumnStart,6);
+ assert.equal(byLabel('2026년 12월 14일').props.style.gridColumnStart,2);
  assert.equal(byLabel('이전 달').props.disabled,true);
  byLabel('다음 달').props.onClick();assert.ok(byLabel('2027년 1월 1일'));
  byLabel('이전 달').props.onClick();byLabel('2026년 12월 11일').props.onClick();

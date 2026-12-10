@@ -1,5 +1,6 @@
 "use client";
 
+import { shipDateError } from "@/lib/requested-ship-date";
 import { useRef, useState } from "react";
 
 type Props = {
@@ -20,7 +21,6 @@ function AvailableDatePicker({ value, min, onChange, error }: Props) {
   const [year, monthNumber] = visibleMonth.split("-").map(Number);
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   const startDay = visibleMonth === firstMonth ? Number(min.slice(8)) : 1;
-  const firstColumn = new Date(Date.UTC(year, monthNumber - 1, startDay)).getUTCDay() + 1;
   function moveMonth(offset: number) {
     setMonth(new Date(Date.UTC(year, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7));
   }
@@ -47,7 +47,9 @@ function AvailableDatePicker({ value, min, onChange, error }: Props) {
         {Array.from({ length: lastDay - startDay + 1 }, (_, i) => {
           const day = startDay + i;
           const date = visibleMonth + "-" + String(day).padStart(2, "0");
-          return <button key={date} type="button" style={i === 0 ? { gridColumnStart: firstColumn } : undefined}
+          if (shipDateError(date, min, "sanjipick")) return null;
+          const column = new Date(date).getUTCDay() + 1;
+          return <button key={date} type="button" style={{ gridColumnStart: column }}
             className="h-11 rounded-lg aria-pressed:bg-stone-800 aria-pressed:text-white"
             aria-label={year + "년 " + monthNumber + "월 " + day + "일"} aria-pressed={value === date}
             onClick={() => { onChange(date); close(); }}>{day}</button>;
@@ -75,6 +77,7 @@ export default function RequestedShipDate({ value, min, onChange, error, applies
         aria-describedby={error ? "ship-date-hint ship-date-error" : "ship-date-hint"} />}
       {error && <p id="ship-date-error" role="alert" data-field-error className="mt-1.5 text-xs text-red-700">{error}</p>}
       <p id="ship-date-hint" className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+        {hideUnavailableDays && <span className="block">토·일요일은 출고하지 않습니다.</span>}
         {appliesTo && <strong className="block mb-1">희망일 적용 상품 · {appliesTo.join(", ")}<br />이미 선택한 다른 상품의 출고일은 바뀌지 않아요.</strong>}
         {value && !error ? (
           <>{year}년 {Number(month)}월 {Number(day)}일에 출고를 요청해요.<br />실제 출고일은 달라질 수 있어요.</>
