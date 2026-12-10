@@ -15,7 +15,7 @@ export default async function Header({ storefrontRoot = false }: { storefrontRoo
     // The root layout owns the customer header, including checkout and error pages.
     if (!storefrontRoot) return null;
     const path = (await headers()).get("x-pathname") || "";
-    if (/^\/(admin|influencer|partners)(?:\/|$)/.test(path)) return null;
+    if (/^\/(admin|influencer|partners|agent)(?:\/|$)/.test(path)) return null;
   }
   try {
     const cookieStore = await cookies();
