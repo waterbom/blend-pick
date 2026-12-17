@@ -51,13 +51,16 @@ if (require.main === module) {
   const {Pool} = require('pg');
   if (!process.env.SHOP_DATABASE_URL) throw Error('SHOP_DATABASE_URL is required');
   const pool = new Pool({connectionString: process.env.SHOP_DATABASE_URL, ssl: {rejectUnauthorized: false}, connectionTimeoutMillis: 5000});
-  prepare(pool).then(result => {
+  prepare(pool).then(async result => {
+    const { completeDec17Shipments } = require('./complete-dec17-shipments.cjs');
+    const completion = await completeDec17Shipments(pool);
+    console.log('DEC17_SHIPMENTS=' + JSON.stringify(completion));
     console.log('Commerce automation schema ready');
     console.log(result.alreadyApplied
       ? `Tracking history cleanup already applied: cutoff=${result.cutoff}`
       : `Tracking history cleanup complete: cutoff=${result.cutoff}; checks=${result.checks}; runs=${result.runs}`);
   }).catch(() => {
-    console.error('Commerce automation schema or tracking history cleanup failed');
+    console.error('Commerce automation migration failed');
     process.exitCode = 1;
   }).finally(() => pool.end());
 }

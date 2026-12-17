@@ -109,7 +109,7 @@ export default function ShipmentTrackingPanel({onChanged}: {onChanged?:()=>Promi
    {latest?.message&&<p className={`text-xs leading-5 ${latest.status==='failed'?'text-red-700':'text-gray-500'}`}>{latest.message}</p>}
    <details className="ops-details ops-tracking-history">
     <summary>조회 이력·주문별 결과 {runs.length>0?`(${runs.length}회)`:''}</summary>
-    <p className="ops-meta">현재 사이트의 배송중 주문을 오래된 조회 순으로 확인합니다. 자동 회당 최대 80건 · 직접 최대 100건. 배송완료 주문은 제외합니다.</p>
+    <p className="ops-meta">현재 사이트의 배송중 주문을 오래된 조회 순으로 확인합니다. 자동 조회는 80건씩 순차 처리 · 직접 최대 100건. 배송완료 주문은 제외합니다.</p>
    <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
     <h3 className="text-xs font-bold text-gray-700">최근 조회 이력 <span className="font-normal text-gray-400">· 최근 10회</span></h3>
     <label className="flex cursor-pointer items-center gap-2 text-xs text-gray-600"><input type="checkbox" checked={failedOnly} onChange={event=>setFailedOnly(event.target.checked)} className="accent-[#2D5A27]"/>실패한 주문만 보기</label>

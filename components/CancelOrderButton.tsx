@@ -6,18 +6,18 @@ import { useRouter } from "next/navigation";
 
 /**
  * 주문 취소 버튼 — 상태에 따라 다르게 동작.
- * · paid/confirmed: 즉시 취소 + 전액 환불
- * · preparing/shipped: 공급사 출고 중지 확인 후 환불
+ * · paid/confirmed/preparing: 즉시 취소 + 전액 환불
+ * · shipped: 공급사 출고 중지 확인 후 환불
  */
-export default function CancelOrderButton({ orderId, status = "paid" }: { orderId: string; status?: string }) {
+export default function CancelOrderButton({ orderId, status = "paid", dispatched = false }: { orderId: string; status?: string; dispatched?: boolean }) {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
-  const instant = ["paid", "confirmed"].includes(status);
+  const instant = !dispatched && ["paid", "confirmed", "preparing"].includes(status);
 
   async function handleCancel() {
     const msg = instant
-      ? "주문을 취소할까요?\n결제하신 금액이 전액 환불됩니다."
-      : "취소 요청을 보낼까요?\n\n공급사에서 상품을 준비 중이므로 출고 중지 여부를 확인한 뒤 환불됩니다. 이미 출고됐다면 회수가 필요할 수 있어요.";
+      ? "주문을 취소할까요?\n토스에서 결제 취소가 확인되면 바로 주문이 취소됩니다."
+      : "취소 요청을 보낼까요?\n\n배송이 시작되어 관리자가 출고 중지 또는 회수 여부를 확인한 뒤 환불됩니다.";
     if (!confirm(msg)) return;
     setLoading(true);
     try {

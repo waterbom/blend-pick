@@ -113,15 +113,39 @@ test('provider and timeout failures have safe actionable messages',async()=>{
 
 test('the scheduled worker persists site-specific logs and honors the retry interval',async()=>{
  await order(1);await order(2,'blendpick');await order(3);
+ for(let i=4;i<=83;i++) await order(i);
  await query("INSERT INTO shipment_tracking_checks(order_id,tracking_number,next_attempt_at) VALUES($1,'1000000003',NOW()+INTERVAL '12 hours')",[id(3)]);
- global.fetch=async()=>Response.json({lastStateDetail:{level:6,text:'배송완료'}});
+ global.fetch=async url=>{
+  const tracking=new URL(url).searchParams.get('t_invoice');
+  if(tracking==='1000000004') await query("UPDATE orders SET tracking_number='9000000004',status='cancel_requested' WHERE id=$1",[id(4)]);
+  return Response.json({lastStateDetail:{level:Number(tracking)>1000000004?4:6}});
+ };
  const filename=path.resolve('scripts/auto-track-shipments.cjs');const localRequire=createRequire(filename);const mod={exports:{}};
  const requireMock=name=>name==='pg'?{Pool:function(){return pool;}}:name==='@next/env'?{loadEnvConfig(){}}:localRequire(name);
  vm.runInThisContext(`(function(require,module,exports){${fs.readFileSync(filename,'utf8')}\n})`,{filename})(requireMock,mod,mod.exports);
  process.env.SHOP_DATABASE_URL='isolated-test-only';
  await mod.exports.main();
  const runs=(await query('SELECT site,source,checked,delivered,failed FROM shipment_tracking_runs ORDER BY site')).rows;
- assert.deepEqual(runs,[{site:'blendpick',source:'automatic',checked:1,delivered:1,failed:0},{site:'sanjipick',source:'automatic',checked:1,delivered:1,failed:0}]);
+ assert.deepEqual(runs,[{site:'blendpick',source:'automatic',checked:1,delivered:1,failed:0},{site:'sanjipick',source:'automatic',checked:81,delivered:1,failed:0}]);
  assert.equal((await query('SELECT status FROM orders WHERE id=$1',[id(3)])).rows[0].status,'shipped');
  assert.equal((await query('SELECT COUNT(*)::int n FROM settlements')).rows[0].n,2);
+});
+
+test('Dec 17 completion applies only once to existing active shipments and settles each once',async()=>{
+ const {completeDec17Shipments}=require('../scripts/complete-dec17-shipments.cjs');
+ await require('../scripts/prepare-commerce-automation.cjs').clearLegacyTracking(pool);
+ for(let n=1;n<=6;n++) await order(n,n===2?'blendpick':'sanjipick');
+ await query("UPDATE orders SET created_at='2026-12-15',updated_at='2026-12-16'");
+ await query("UPDATE orders SET status='preparing' WHERE id=$1",[id(2)]);
+ await query("UPDATE orders SET status='cancel_requested' WHERE id=$1",[id(3)]);
+ await query("UPDATE orders SET order_type='hotel' WHERE id=$1",[id(4)]);
+ await query("UPDATE orders SET updated_at='2026-12-17T06:40:00Z' WHERE id=$1",[id(5)]);
+ await query("INSERT INTO order_returns(id,order_id,status) VALUES($1,$2,'collecting')",[id(60),id(6)]);
+ const result=await completeDec17Shipments(pool);
+ assert.equal(result.counts.blendpick.preparing,1);
+ assert.equal(result.counts.sanjipick.shipped,1);
+ assert.deepEqual((await query("SELECT id FROM orders WHERE status='delivered' ORDER BY id")).rows.map(r=>r.id),[id(1),id(2)]);
+ await query("UPDATE orders SET updated_at='2026-12-15' WHERE id=$1",[id(5)]);
+ assert.equal((await completeDec17Shipments(pool)).alreadyApplied,true);
+ assert.equal((await query('SELECT count(*)::int n FROM settlements')).rows[0].n,2);
 });

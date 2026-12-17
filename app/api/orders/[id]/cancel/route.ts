@@ -8,7 +8,7 @@ import { cancelShopOrder } from "@/lib/order-cancel";
 import { isPhoneVerified } from "@/lib/phone-verify";
 
 // POST /api/orders/[id]/cancel
-// paid/confirmed → 즉시 환불. preparing/shipped → 공급사 출고 중지 확인 후 환불.
+// 배송준비까지 즉시 환불. 발송 기록이 있으면 관리자 확인 후 환불.
 // 권한: 로그인 회원(주문 소유자) 또는 휴대폰 인증(phone_verified 쿠키)된 비회원(주문 번호의 결제 휴대폰과 일치)
 async function handlePOST(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const cookieStore = await cookies();
@@ -55,7 +55,7 @@ async function handlePOST(_: Request, { params }: { params: Promise<{ id: string
       ok: true,
       status: "cancelled",
       message: r.refunded
-        ? "주문이 취소되었습니다. 결제하신 금액은 전액 환불 처리됐어요. (카드사에 따라 3~5일 소요)"
+        ? "주문이 취소되었습니다. 남은 결제 금액을 환불 처리했어요. (카드사에 따라 3~5일 소요)"
         : "주문이 취소되었습니다.",
     });
   }

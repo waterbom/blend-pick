@@ -116,7 +116,8 @@ test('J3 manual automatic and worker delivery writes cannot settle a pending ref
  try {const response=await api('admin/shipments/track').POST();const body=await response.json();assert.equal(response.status,503);assert.equal(body.delivered,0);assert.equal(body.writeFailed,true);}finally{if(originalKey===undefined)delete process.env.SWEETTRACKER_API_KEY;else process.env.SWEETTRACKER_API_KEY=originalKey;}
  // Execute the exact UPDATE text from the scheduled worker; do not launch its network job.
  const worker=fs.readFileSync('scripts/auto-track-shipments.cjs','utf8');const sql=worker.match(/`(UPDATE orders SET status = 'delivered',[\s\S]*?)`/)[1];
- await assert.rejects(query(sql,[[id(10)]]),e=>e.code==='P2001');
+ const shipment=(await query('SELECT site,tracking_number,tracking_company FROM orders WHERE id=$1',[id(10)])).rows[0];
+ await assert.rejects(query(sql,[id(10),shipment.site,shipment.tracking_number,shipment.tracking_company]),e=>e.code==='P2001');
  assert.equal((await query('SELECT status FROM orders')).rows[0].status,'shipped');assert.equal((await query('SELECT COUNT(*)::int n FROM settlements')).rows[0].n,0);
 });
 test('J4 tracking repair and reimport cannot alter a shipment while refund is pending',async()=>{

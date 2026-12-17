@@ -39,8 +39,9 @@ for(const scope of ['blendpick','sanjipick']){
   const batch=await load('lib/admin-dispatch.ts',mocks).confirmDispatch(site,id(501),[id(10)]);
   global.fetch=async()=>Response.json({paymentKey:'mock-10',totalAmount:100000,balanceAmount:0,status:'CANCELED'});
   const result=await load('lib/order-cancel.ts',mocks).cancelShopOrder(id(10),'격리 취소',{site,customerRequest:true});
-  assert.equal(result.ok,true);assert.equal(result.requested,true);assert.equal(result.refunded,false);
-  assert.equal((await query('SELECT status FROM orders')).rows[0].status,'cancel_requested');
+  assert.equal(result.ok,true);assert.equal(result.requested,undefined);assert.equal(result.refunded,true);
+  assert.equal((await query('SELECT stock FROM products_shop')).rows[0].stock,21);
+  assert.equal((await query('SELECT status FROM orders')).rows[0].status,'cancelled');
   const downloaded=await (await api('admin/dispatches').GET(req('/api/admin/dispatches?id='+batch.id))).json();
   observe('AUDIT-1',{site,status:(await query('SELECT status FROM orders')).rows[0].status,downloadRows:downloaded.snapshot.length,excluded:downloaded.excluded.length});
   assert.equal(downloaded.snapshot.length,0,'Cancelled order remains in dispatch export');
@@ -110,8 +111,9 @@ async function readyOrder(scope,status='paid') {
 }
 const customerApi=path=>load('app/api/orders/[id]/'+path+'/route.ts',{...mocks,'@/lib/phone-verify':{isPhoneVerified:async()=>true},'@/lib/site-server':{currentSite:async()=>({key:site})}});
 for(const scope of ['blendpick','sanjipick']) {
- test(`${scope}: preparing cancellation waits for a recorded supplier stop confirmation`,async()=>{
+ test(`${scope}: shipped cancellation waits for a recorded supplier stop confirmation`,async()=>{
   await readyOrder(scope);const batch=await load('lib/admin-dispatch.ts',mocks).confirmDispatch(site,id(501),[id(10)]);
+  await query("UPDATE orders SET status='shipped',shipped_at=NOW(),tracking_number='123456789012'");
   let refunds=0;global.fetch=async()=>{refunds++;return Response.json({paymentKey:'mock-10',totalAmount:100000,balanceAmount:0,status:'CANCELED'});};
   const request=await customerApi('cancel').POST(req('/x','POST'),ctx(10));assert.equal(request.status,200);assert.equal((await request.json()).status,'cancel_requested');assert.equal(refunds,0);
   assert.equal((await query('SELECT stock FROM products_shop')).rows[0].stock,20);
@@ -123,8 +125,8 @@ for(const scope of ['blendpick','sanjipick']) {
   const history=(await query('SELECT snapshot FROM admin_dispatch_batches')).rows[0];assert.equal(history.snapshot.length,1);assert.equal(history.snapshot[0].status,'paid');
   assert.equal((await detail.PATCH(req('/x','PATCH',{status:'cancelled'}),ctx(10))).status,200);assert.equal(refunds,1);
  });
- test(`${scope}: rejecting a preparing cancellation returns to preparing, not a new dispatch`,async()=>{
-  await readyOrder(scope,'preparing');assert.equal((await customerApi('cancel').POST(req('/x','POST'),ctx(10))).status,200);
+ test(`${scope}: a shipping record requires review even if the order still says preparing`,async()=>{
+  await readyOrder(scope,'preparing');await query('UPDATE orders SET shipped_at=NOW()');assert.equal((await customerApi('cancel').POST(req('/x','POST'),ctx(10))).status,200);
   assert.equal((await api('admin/orders').PATCH(req('/x','PATCH',{action:'cancel_reject',orderIds:[id(10)]}))).status,200);
   assert.equal((await query('SELECT status FROM orders')).rows[0].status,'preparing');
   const file=await api('admin/dispatches').POST(req('/x','POST',{action:'download',orderIds:[id(10)]}));assert.equal(file.status,200);assert.equal((await file.json()).snapshot.length,1);

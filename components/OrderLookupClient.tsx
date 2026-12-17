@@ -57,12 +57,16 @@ export default function OrderLookupClient() {
     } finally { setLoading(false); }
   }
 
+  function needsCancelReview(o: LookupOrder) {
+    return o.status === "shipped" || !!(o.shipped_kst || o.delivered_kst || o.tracking_number?.trim());
+  }
+
   // 비회원 주문 취소 — 발송 전엔 즉시 전액 환불, 운송장 등록 후엔 취소 요청 접수
   async function handleCancel(o: LookupOrder) {
-    const instant = ["paid", "confirmed"].includes(o.status);
+    const instant = !needsCancelReview(o);
     const msg = instant
-      ? "주문을 취소할까요?\n결제하신 금액이 전액 환불됩니다."
-      : "취소 요청을 보낼까요?\n\n공급사에서 상품을 준비 중이므로 출고 중지 여부를 확인한 뒤 환불됩니다. 이미 출고됐다면 회수가 필요할 수 있어요.";
+      ? "주문을 취소할까요?\n토스에서 결제 취소가 확인되면 바로 주문이 취소됩니다."
+      : "취소 요청을 보낼까요?\n\n배송이 시작되어 관리자가 출고 중지 또는 회수 여부를 확인한 뒤 환불됩니다.";
     if (!confirm(msg)) return;
     setCancelling(o.id);
     try {
@@ -166,12 +170,12 @@ export default function OrderLookupClient() {
                           {carrierName(o.tracking_company)} 배송 조회
                         </a>
                       )}
-                      {/* 발주 전엔 즉시 취소, 배송준비 이후엔 취소 요청 — 회원 마이페이지와 같은 정책 */}
+                      {/* 발송 전엔 즉시 취소, 발송 후엔 취소 요청 — 회원 마이페이지와 같은 정책 */}
                       {!isHotel && ["paid", "confirmed", "preparing", "shipped"].includes(o.status) && (
                         <button onClick={() => handleCancel(o)} disabled={cancelling === o.id}
                           className="text-xs px-3.5 py-2 disabled:opacity-50"
                           style={{ border: "1px solid #E8C9C9", color: "#B4423C", background: "#FDF7F7" }}>
-                          {cancelling === o.id ? "처리 중..." : ["preparing", "shipped"].includes(o.status) ? "취소 요청" : "주문 취소"}
+                          {cancelling === o.id ? "처리 중..." : needsCancelReview(o) ? "취소 요청" : "주문 취소"}
                         </button>
                       )}
                       {!isHotel && (["shipped", "delivered", "exchange_completed"].includes(o.status) || o.has_returnable_items) && (
