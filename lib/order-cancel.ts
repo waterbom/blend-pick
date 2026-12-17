@@ -10,7 +10,7 @@ function shipmentStarted(order: {status: string; shipped_at?: string | null; tra
 export type ShopCancelResult = {ok:true;alreadyCancelled?:true;requested?:true;refunded:boolean} | {ok:false;error:string;httpStatus:number};
 export async function cancelShopOrder(orderId:string,reason:string,opts:{deductShipping?:boolean;site?:SiteKey;customerRequest?:boolean;dispatchStopConfirmed?:boolean;requireCancelRequest?:boolean;adminName?:string}={}):Promise<ShopCancelResult> {
     try {
-        const found=await shopPool.query("SELECT status,tracking_number,shipped_at,delivered_at FROM orders WHERE id=$1 AND order_type<>'hotel' AND ($2::text IS NULL OR site=$2)",[orderId,opts.site??null]);
+        const found=await shopPool.query("SELECT * FROM orders WHERE id=$1 AND order_type<>'hotel' AND ($2::text IS NULL OR site=$2)",[orderId,opts.site??null]);
         if(!found.rows.length)return {ok:false,error:'주문을 찾을 수 없습니다.',httpStatus:404};
         if(found.rows[0].status==='cancelled')return {ok:true,alreadyCancelled:true,refunded:false};
         if (opts.customerRequest && shipmentStarted(found.rows[0])) {
