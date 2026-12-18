@@ -56,6 +56,7 @@ async function handleGET(req: Request) {
       o.addr_memo,
       o.total_amount,
       o.shipping_fee,
+      to_jsonb(o)->>'dispatch_handoff_at' AS dispatch_handoff_at,
       o.tracking_company,
       o.tracking_number,
       o.influencer_name,

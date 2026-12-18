@@ -24,6 +24,7 @@ async function handlePOST(req: NextRequest) {
   const r = await shopPool.query(
     `SELECT o.id, o.order_number, o.order_type, o.status, o.total_amount,
             o.tracking_company, o.tracking_number,
+        (to_jsonb(o)->>'dispatch_handoff_at' IS NOT NULL) AS dispatch_review,
             COALESCE(o.recipient_name, o.buyer_name) AS recipient_name,
             o.addr_address, o.addr_detail,
             to_char(o.shipped_at   AT TIME ZONE 'Asia/Seoul', 'MM/DD') AS shipped_kst,

@@ -87,7 +87,10 @@ export async function getTodayWork(site: SiteKey): Promise<WorkGroup[]> {
     { key: 'cancellations', title: '취소 요청 · 출고 중지 확인', explanation: '출고 확인이 필요한 취소 요청입니다. 공급사의 출고 중지 또는 회수 완료를 확인하기 전에는 환불하지 않습니다.',
       steps: ['공급사에 출고 중지 요청', '미출고 또는 회수 완료 확인', '배송관리의 취소 요청에서 승인·환불 또는 반려'],
       resolvedWhen: '출고 중지를 확인하고 취소 승인하거나 요청을 반려하면 목록에서 제외됩니다.', sortLabel: '마지막 변경이 오래된 순', origin: '마지막 변경',
-      sql: `SELECT o.id,o.order_number AS label,'공급사 출고 중지 또는 회수 확인 대기' AS detail,
+      sql: `SELECT o.id,o.order_number AS label,
+          CASE WHEN to_jsonb(o)->>'dispatch_handoff_at' IS NOT NULL AND NULLIF(TRIM(o.tracking_number),'') IS NULL
+            THEN '외부 전달 시작 · 송장 미등록: 출고 중지 확인'
+            ELSE '공급사 출고 중지 또는 회수 확인 대기' END AS detail,
           EXTRACT(EPOCH FROM (NOW()-(to_jsonb(o)->>'updated_at')::timestamptz))/3600 AS age_hours,
           to_char((to_jsonb(o)->>'updated_at')::timestamptz AT TIME ZONE 'Asia/Seoul','YYYY/MM/DD HH24:MI') AS event_at,COUNT(*) OVER() AS total
           FROM orders o WHERE o.site=$1 AND o.status='cancel_requested' AND o.order_type IN ('shop','campaign')
