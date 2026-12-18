@@ -48,8 +48,8 @@ export async function cancelShopOrder(orderId:string,reason:string,opts:{deductS
         const result=await runRefund({sourceKey:'cancel:'+orderId,orderId,site:opts.site,
             prepare:async(c,o)=>{
                 if(opts.requireCancelRequest && o.status!=='cancel_requested')throw new RefundError('취소 요청 상태가 변경되었습니다. 주문을 다시 확인해주세요.',409);
-                if (opts.customerRequest && (o.status==='cancel_requested' || dispatchReview(o))) throw new DispatchReviewRequired('출고 상태를 확인해야 합니다.',409);
-                if(opts.customerRequest && !['paid','confirmed','preparing'].includes(o.status))throw new RefundError('출고 상태가 변경되었습니다. 주문 내역에서 다시 확인해주세요.',409);
+                if (opts.customerRequest && (o.status==='cancel_requested' || o.dispatch_handoff_at)) throw new DispatchReviewRequired('출고 상태를 확인해야 합니다.',409);
+                if(opts.customerRequest && (!['paid','confirmed','preparing'].includes(o.status) || shipmentStarted(o)))throw new RefundError('출고 상태가 변경되었습니다. 주문 내역에서 다시 확인해주세요.',409);
                 if(o.order_type==='hotel'||!['paid','confirmed','preparing','shipped','delivered','cancel_requested'].includes(o.status))throw new RefundError('현재 상태는 주문 취소로 변경할 수 없습니다. 교환·반품 상세에서 확인해주세요.');
                 if (!opts.customerRequest && (dispatchReview(o) || ['preparing','delivered','cancel_requested'].includes(o.status))) {
                     if (opts.dispatchStopConfirmed !== true) throw new RefundError('공급사 출고 중지 또는 회수 완료를 확인한 뒤 취소 승인해주세요.',409);
