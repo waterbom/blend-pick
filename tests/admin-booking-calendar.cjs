@@ -1,0 +1,101 @@
+const test = require("node:test"), assert = require("node:assert/strict");
+const React = require("react"), { renderToStaticMarkup } = require("react-dom/server");
+const { load } = require("./support/load.cjs");
+const { bookingMonth, bookingLanes } = load("lib/admin-booking-calendar.ts");
+const bar = (id, start, end, extra={}) => ({id, code: "TEST-" + id, guest: "예시 고객", room: "테스트 트윈", start, end, label:"예약 확정", tone:"confirmed", ...extra});
+
+test("month generation handles February and the new year in KST date labels", () => {
+  assert.equal(bookingMonth("2028-01-31",1).days.length,29);
+  assert.equal(bookingMonth("2027-01-01",-1).days[0],"2026-12-01");
+  assert.equal(bookingMonth("2026-12-31",1).end,"2027-02-01");
+});
+test("overnights clip at both month edges, exclude checkout, and share a lane unless overlapping", () => {
+  const { days, end } = bookingMonth("2026-12-19",0);
+  const rows = bookingLanes([
+    bar("previous","2026-11-29","2026-12-02"),
+    bar("arrival","2026-12-02","2026-12-04"),
+    bar("same-type","2026-12-02","2026-12-03"),
+    bar("next","2026-12-31","2027-01-02"),
+    bar("outside","2026-11-29","2026-12-01"),
+    bar("missing",null,"2026-12-04"),
+    bar("reversed","2026-12-14","2026-12-12"),
+  ],days,end);
+  assert.equal(rows.length,2);
+  assert.deepEqual(rows[0].map(s=>[s.item.id,s.from,s.to]),[["previous",0,1],["same-type",1,2],["next",30,31]]);
+  assert.deepEqual(rows[1].map(s=>[s.item.id,s.from,s.to]),[["arrival",1,3]]);
+});
+test("rendered monthly table uses accessible headers, today's date and multiday reservation bars", () => {
+  const Calendar = load("components/admin/HotelReservationCalendar.tsx").default;
+  const html = renderToStaticMarkup(React.createElement(Calendar,{today:"2026-12-19",bookings:[
+    bar("A","2026-12-18","2026-12-21"),
+    bar("B","2026-12-18","2026-12-19",{label:"예약 대기",tone:"pending"}),
+  ],onBooking(){}}));
+  assert.match(html,/aria-current="date">19/);
+  assert.match(html,/<td colSpan="3" class="hotel-month-span">/);
+  assert.match(html,/rowSpan="2"/);
+  assert.match(html,/aria-label="예시 고객 · 예약 대기 · 2026-12-18 → 2026-12-19"/);
+  assert.match(html,/빈 칸은 판매 가능한 객실을 뜻하지 않아요/);
+});
+test("an empty month stays a dated grid, not a fabricated inventory row", () => {
+  const Calendar=load("components/admin/HotelReservationCalendar.tsx").default;
+  const html=renderToStaticMarkup(React.createElement(Calendar,{today:"2026-12-19",bookings:[],onBooking(){}}));
+  assert.match(html,/이 달에 표시할 예약이 없습니다/);
+  assert.doesNotMatch(html,/class="hotel-month-bar"/);
+});
+test("LIMEN displays independent nightly rates, reservation state, blocked days and the existing controls", () => {
+  const rooms = {one:{open:true},two:{open:true}};
+  const config = {rooms,open:true,autoSeasons:false,address:"",checkInTime:"15:00",checkOutTime:"11:00"};
+  const booked = {id:"fake",code:"LM-TEST",room:"two",status:"requested",guest_name:"예시 고객",check_in:"2026-12-19",check_out:"2026-12-21",created_at:"2026-12-01T00:00:00Z",estimate:{}};
+  const data = {today:"2026-12-19",config,days:[{day:"2026-12-19",room:"one",closed:true}],bookings:[booked],chart:{one:{"2026-12-19":{price:200000,rate:"custom"}},two:{}},events:[],seasonGuide:[],pay:false};
+  let call=0;
+  const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){const value=[data,config][call++] ?? initial;return [value,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn}}).default;
+  const html=renderToStaticMarkup(React.createElement(Admin));
+  assert.ok(html.indexOf("예약 달력") < html.indexOf("예약 목록 · 처리"));
+  assert.match(html,/원룸 1박 요금/);
+  assert.match(html,/>20\*<\/td>/);
+  assert.match(html,/data-tone="requested"/);
+  assert.match(html,/aria-label="원룸 · 2026-12-19 · 운영 차단"/);
+  assert.match(html,/예약 닫기/);
+  assert.match(html,/id="limen-booking-fake"/);
+});
+
+test("LIMEN booking inspection clears a stale date edit but permits an intentional cross-month range", async t => {
+  const rooms = {one:{open:true},two:{open:true}};
+  const config = {rooms,open:true,autoSeasons:false,address:"",checkInTime:"15:00",checkOutTime:"11:00"};
+  const booking = {id:"jan",code:"LM-TEST",room:"two",status:"confirmed",guest_name:"예시 고객",check_in:"2027-01-02",check_out:"2027-01-03",created_at:"2026-12-01T00:00:00Z",estimate:{}};
+  const data = {today:"2026-12-19",config,days:[],bookings:[booking],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
+  let cursor = 0;
+  const state = [data, config], writes = [];
+  const fakeFetch = async (url, options) => {
+    if (options?.method === "POST") writes.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>data};
+  };
+  t.mock.method(global, "fetch", fakeFetch);
+  const Admin = load("components/limen/Admin.tsx", {react:{...React,
+    useState(initial){const i=cursor++;if (!(i in state)) state[i]=initial;return [state[i],value=>{state[i]=typeof value==="function"?value(state[i]):value;}];},
+    useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn
+  }}).default;
+  const render=()=>{cursor=0;return Admin();};
+  const find=(tree,predicate)=>{
+    if(Array.isArray(tree)){for(const child of tree){const match=find(child,predicate);if(match)return match;}return null;}
+    if(!React.isValidElement(tree))return null;
+    return predicate(tree)?tree:find(tree.props.children,predicate);
+  };
+  const button=(tree,label)=>find(tree,el=>el.type==="button"&&(el.props["aria-label"]===label||el.props.children===label));
+  const click=(label)=>{const btn=button(render(),label);assert.ok(btn,label);btn.props.onClick();};
+  click("원룸 · 2026-12-20 · 등록된 예약 표시 없음");
+  click("다음 달");
+  click("투룸 · 2027-01-02 · 예시 고객 · 예약 확정");
+  const disabled=button(render(),"예약 닫기");
+  assert.equal(disabled.props.disabled,true);
+  disabled.props.onClick(); // Defense also holds if the handler is called directly.
+  assert.equal(writes.length,0);
+  click("이전 달");
+  click("원룸 · 2026-12-31 · 등록된 예약 표시 없음");
+  click("다음 달");
+  click("원룸 · 2027-01-01 · 등록된 예약 표시 없음");
+  assert.match(renderToStaticMarkup(render()),/원룸 · 2026-12-31 ~ 2027-01-01 · 2일/);
+  assert.equal(writes.length,0);
+  click("예약 닫기");
+  assert.deepEqual(writes,[{action:"days",rooms:["one"],start:"2026-12-31",end:"2027-01-01",closed:true,note:""}]);
+});
