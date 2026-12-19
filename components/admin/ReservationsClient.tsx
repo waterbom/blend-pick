@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOOKABLE_FROM, BOOKABLE_TO, refundRateFor, PACKAGES, ROOM_META, type PkgKey, type RoomType } from "@/lib/hotel";
 import { downloadXlsx } from "@/lib/xlsx-download";
 import RoomInventoryClient from "./RoomInventoryClient";
-import HotelReservationCalendar from "./HotelReservationCalendar";
+import HotelReservationCalendar from "@/components/admin/HotelReservationCalendar";
 import { STAY_FILTERS, stayOfProduct, type StayKey } from "@/lib/stay-admin";
 
 interface Reservation {
