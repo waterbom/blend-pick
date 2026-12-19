@@ -81,6 +81,7 @@ export default function LimenAdmin() {
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<"requested" | "confirmed" | "all">("requested"), [notify, setNotify] = useState(true);
   const [month, setMonth] = useState(0), [range, setRange] = useState({ start: "", end: "" }), [targets, setTargets] = useState<RoomKey[]>(["one", "two"]);
+  const [calendarBooking, setCalendarBooking] = useState("");
   const [dayPrice, setDayPrice] = useState(""), [dayNote, setDayNote] = useState("");
 
   const load = useCallback(() => fetch("/api/admin/limen", { cache: "no-store" }).then(async response => {
@@ -166,7 +167,7 @@ export default function LimenAdmin() {
   const rangeEnd = range.end || range.start;
   const days = (patch: object, done: string) => void post({ action: "days", rooms: targets, start: range.start, end: rangeEnd, ...patch }, done);
 
-  if (!data || !config) return <div className="commerce-reservation-workspace max-w-6xl mx-auto space-y-6"><h1 className="text-2xl font-bold">LIMEN 예약</h1>{error ? <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
+  if (!data || !config) return <div className="commerce-reservation-workspace max-w-[1660px] min-w-0 mx-auto space-y-6"><h1 className="text-2xl font-bold">LIMEN 예약</h1>{error ? <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
 
   const waiting = data.bookings.filter(b => b.status === "requested"), upcoming = data.bookings.filter(b => b.status === "confirmed" && b.check_out >= data.today);
   const cancelAsks = data.bookings.filter(b => b.status === "confirmed" && b.cancel_requested);
@@ -181,12 +182,13 @@ export default function LimenAdmin() {
   const base = new Date(`${data.today.slice(0, 7)}-01T00:00:00Z`); base.setUTCMonth(base.getUTCMonth() + month);
   const year = base.getUTCFullYear(), mo = base.getUTCMonth(), ym = `${year}-${String(mo + 1).padStart(2, "0")}`;
   const monthDays = Array.from({ length: new Date(Date.UTC(year, mo + 1, 0)).getUTCDate() }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
+  const selectedBooking = data.bookings.find(b => b.id === calendarBooking);
   const ready = !busy && !!range.start && targets.length > 0;
   // 공휴일 표가 달력 공개 기간보다 먼저 끝나면 그 뒤의 명절·공휴일 전날 요금이 자동으로 잡히지 않는다
   const holidaysShort = config.autoSeasons && addDays(data.today, config.windowDays) > data.holidaysUntil;
   const action = "border px-3 py-2 rounded bg-white disabled:opacity-40";
 
-  return <div className="commerce-reservation-workspace max-w-6xl mx-auto space-y-6">
+  return <div className="commerce-reservation-workspace max-w-[1660px] min-w-0 mx-auto space-y-6">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="text-2xl font-bold">LIMEN 예약</h1><p className="text-sm text-gray-600 mt-1">연남동 LIMEN(리멘)의 예약·결제, 객실 요금, 날짜, 안내 문구를 관리합니다. 단궁·유탑 예약과 따로 집계됩니다.</p></div>
       <a className="text-sm underline" href="/hotel/limen" target="_blank" rel="noopener noreferrer">손님 화면 열기 ↗</a>
@@ -203,9 +205,49 @@ export default function LimenAdmin() {
     {unsettled.length > 0 && <p className="p-3 bg-amber-50 text-amber-900 text-sm">결제·환불 확인 중인 예약이 {unsettled.length}건 있습니다. 목록에서 ‘결제 상태 다시 확인’을 눌러 주세요. 확인 중인 날짜는 자동으로 열리지 않습니다.</p>}
     {cancelAsks.length > 0 && <p className="p-3 bg-amber-50 text-amber-900 text-sm">확정 예약 {cancelAsks.length}건에 손님의 취소 요청이 있습니다. 아래 목록에서 ‘취소 요청’ 표시를 확인해 주세요.</p>}
 
+    <div className="hotel-month" aria-labelledby="limen-month-title">
+      <div className="hotel-month-heading"><div><p className="hotel-month-eyebrow">LIMEN 운영</p><h2 id="limen-month-title">예약 달력</h2>
+        <p>객실별 1박 요금과 예약 상태를 봅니다. 예약 칸은 상세 확인, 빈 칸은 날짜 설정에 사용할 수 있어요.</p></div>
+        <div className="hotel-month-nav"><button type="button" aria-label="이전 달" disabled={month === 0} onClick={() => { setCalendarBooking(""); setMonth(m => m - 1); }}>←</button><strong aria-live="polite">{year}년 {mo + 1}월</strong>
+          <button type="button" aria-label="다음 달" disabled={month >= 11} onClick={() => { setCalendarBooking(""); setMonth(m => m + 1); }}>→</button><button type="button" disabled={!month} onClick={() => { setCalendarBooking(""); setMonth(0); }}>이번 달</button></div>
+      </div>
+      <div className="hotel-month-scroll" role="region" tabIndex={0} aria-label="리멘 예약 달력, 좌우로 이동">
+        <table className="hotel-month-grid" aria-label={`${year}년 ${mo + 1}월 리멘 예약 달력`}>
+          <colgroup><col className="hotel-month-room-col" />{monthDays.map(day => <col key={day} className="hotel-month-day-col" />)}</colgroup>
+          <thead><tr><th scope="col" className="hotel-month-room">객실 / 날짜</th>{monthDays.map(day => <th scope="col" key={day} data-today={day === data.today} data-weekend={weekdayOf(day) % 6 === 0} aria-current={day === data.today ? "date" : undefined}>{Number(day.slice(8))}<small>{WEEK[weekdayOf(day)]}</small></th>)}</tr></thead>
+          <tbody>{ROOMS.map(room => <tr className="hotel-month-rate" key={room.key}><th scope="row" className="hotel-month-room">{room.name} 1박 요금</th>{monthDays.map(day => {
+            const rate = data.chart[room.key]?.[day], value = rate?.price;
+            const desc = rate?.season ? SEASON_NAME[rate.season] : rate?.rate === "saturday" && weekdayOf(day) !== 6 ? "공휴일 전날 · 토요일 요금" : "";
+            return <td key={day} data-season={rate?.season} title={[value == null ? "요금 미정" : won(value), desc, rate?.rate === "custom" ? "지정 요금" : ""].filter(Boolean).join(" · ")}>{value == null ? "—" : man(value)}{rate?.rate === "custom" ? "*" : ""}</td>;
+          })}</tr>)}</tbody>
+          <tbody>{ROOMS.map(room => <tr key={room.key}><th scope="row" className="hotel-month-room">{room.name}{(!data.config.open || !data.config.rooms[room.key].open) && <small className="block font-normal">판매 중지</small>}</th>{monthDays.map((day, index) => {
+            const info = dayInfo[room.key].get(day), booking = info?.booking;
+            const selected = targets.includes(room.key) && !!range.start && day >= range.start && day <= rangeEnd;
+            const tone = booking?.status ?? (info?.row?.closed ? "closed" : "empty");
+            const label = booking ? STATUS[booking.status] : info?.row?.closed ? "운영 차단" : "등록된 예약 표시 없음";
+            const title = [room.name, day, booking?.guest_name, label, info?.row?.note].filter(Boolean).join(" · ");
+            const leading = !booking || index === 0 || dayInfo[room.key].get(monthDays[index - 1])?.booking?.id !== booking.id;
+            return <td key={day} data-today={day === data.today}><button type="button" className="hotel-month-cell" aria-label={title} title={title} data-tone={tone === "confirming" ? "pending" : tone} aria-pressed={booking ? booking.id === calendarBooking : selected} onClick={() => {
+              if (booking) setCalendarBooking(booking.id);
+              else { setCalendarBooking(""); pickCell(room.key, day); }
+            }}><span className="block truncate px-0.5">{booking ? (leading ? booking.guest_name || booking.code : "·") : info?.row?.closed ? "차단" : ""}</span></button></td>;
+          })}</tr>)}</tbody>
+        </table>
+      </div>
+      <p className="hotel-month-key"><span data-tone="confirmed">예약 확정</span><span data-tone="requested">확인 대기</span><span data-tone="pending">결제 대기·확인 중</span><span data-tone="cancelling">환불 확인 중</span><span data-tone="closed">운영 차단</span></p>
+      <p className="hotel-month-note">요금 단위 만원 · * 날짜별 지정 요금 · 달력은 관리자에 불러온 예약 기준이며 외부 달력은 포함하지 않습니다.</p>
+      {selectedBooking && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm" role="status"><strong>{selectedBooking.guest_name || selectedBooking.code} · {ROOM_NAME[selectedBooking.room]}</strong><span>{selectedBooking.check_in} → {selectedBooking.check_out} · {STATUS[selectedBooking.status]}</span><button type="button" className="underline" onClick={() => {
+        setFilter("all");
+        requestAnimationFrame(() => {
+          const row = document.getElementById(`limen-booking-${selectedBooking.id}`);
+          row?.focus({ preventScroll: true });
+          row?.scrollIntoView({ block: "center" });
+        });
+      }}>예약 목록에서 열기</button></div>}
+    </div>
     <section className="border rounded-xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-bold text-lg">1. 예약 관리</h2>
+        <h2 className="font-bold text-lg">예약 목록 · 처리</h2>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {([["requested", `확인 대기 ${waiting.length}`], ["confirmed", "확정"], ["all", "전체"]] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setFilter(key)} className={`px-3 py-1.5 rounded-full border ${filter === key ? "bg-gray-900 text-white border-gray-900" : ""}`}>{label}</button>)}
           <button type="button" disabled={busy} onClick={() => load().catch(e => setError((e as Error).message))}>새로고침 ↻</button>
@@ -217,7 +259,7 @@ export default function LimenAdmin() {
         <table className="w-full text-sm whitespace-nowrap">
           <thead><tr>{["예약번호", "객실", "입실 → 퇴실", "예약자", "인원", "요금·결제", "상태", "처리"].map(t => <th className="p-2 text-left" key={t}>{t}</th>)}</tr></thead>
           <tbody>
-            {shown.map(b => <tr className="border-t align-top" key={b.id}>
+            {shown.map(b => <tr className="border-t align-top" key={b.id} id={`limen-booking-${b.id}`} tabIndex={-1}>
               <td className="p-2"><b>{b.code}</b><br /><span className="text-gray-500">{stamp(b.created_at)} 신청</span></td>
               <td className="p-2"><b>{ROOM_NAME[b.room] || b.room}</b></td>
               <td className="p-2">{b.check_in} → {b.check_out}<br /><span className="text-gray-500">{nightsOf(b)}박</span></td>
@@ -247,46 +289,10 @@ export default function LimenAdmin() {
       </div>
     </section>
 
-    <section className="border rounded-xl p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold text-lg">2. 블럭표 · 날짜별 설정</h2>
-        <div className="flex items-center gap-2 text-sm"><button type="button" className="border px-3 py-1.5 rounded" disabled={month === 0} onClick={() => setMonth(m => m - 1)}>← 이전 달</button><b className="px-2">{year}년 {mo + 1}월</b><button type="button" className="border px-3 py-1.5 rounded" disabled={month >= 11} onClick={() => setMonth(m => m + 1)}>다음 달 →</button></div></div>
-      <p className="text-sm text-gray-600">객실별 예약 현황과 그날의 1박 요금(만원)입니다. {config.autoSeasons ? "준성수기·극성수기·공휴일 전날은 시즌 달력대로 자동으로 잡혀 있습니다. " : ""}칸을 눌러 시작일과 종료일을 고른 뒤 아래에서 닫거나 시즌·요금을 바꾸세요. 다른 곳(전화·타 플랫폼)에서 예약이 잡힌 날은 닫아 두면 손님 달력에 마감으로 보입니다.</p>
+    <section className="border rounded-xl p-5 space-y-4" aria-label="날짜별 설정">
+      <h2 className="font-bold text-lg">날짜별 설정</h2>
+      <p className="text-sm text-gray-600">달력에서 시작일과 종료일을 고르거나 직접 입력하세요. 전화·타 플랫폼 예약일은 직접 차단할 수 있습니다.</p>
       {holidaysShort && <p className="p-3 bg-amber-50 text-amber-900 text-sm">공휴일 표가 {data.holidaysUntil}까지만 준비되어 있습니다. 그 뒤의 설·추석 연휴와 공휴일 전날은 자동으로 잡히지 않으니, 아래에서 날짜를 골라 시즌을 지정해 주세요.</p>}
-      <div className="overflow-x-auto">
-        <table className="text-xs text-center border-separate" style={{ borderSpacing: 2 }} aria-label={`${year}년 ${mo + 1}월 블럭표`}>
-          <thead><tr><th className="sticky left-0 bg-white px-2 text-left min-w-[52px]">객실</th>
-            {monthDays.map(day => { const weekday = weekdayOf(day); return <th key={day} className={`font-normal min-w-[38px] ${weekday === 5 || weekday === 6 ? "text-amber-800" : "text-gray-500"}`}>{Number(day.slice(8))}<br />{WEEK[weekday]}</th>; })}</tr></thead>
-          <tbody>
-            {ROOMS.map(room => <tr key={room.key}>
-              <th className="sticky left-0 bg-white px-2 text-left font-bold">{room.name}{!config.rooms[room.key].open && <span className="block font-normal text-gray-500">중지</span>}</th>
-              {monthDays.map(day => {
-                const info = dayInfo[room.key].get(day), past = day < data.today, cell = data.chart[room.key]?.[day], price = cell?.price ?? null;
-                // 공휴일 전날: 토요일이 아닌데 토요일 요금이 적용된 밤
-                const eve = cell?.rate === "saturday" && weekdayOf(day) !== 6;
-                const selected = targets.includes(room.key) && !!range.start && day >= range.start && day <= rangeEnd;
-                const tone = info?.booking ? (info.booking.status === "confirmed" ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900")
-                  : info?.row?.closed ? "bg-gray-200 text-gray-500"
-                  : past ? "bg-white text-gray-300"
-                  : cell?.season === "peak" ? "bg-rose-50" : cell?.season === "shoulder" ? "bg-orange-50" : eve ? "bg-sky-50" : "bg-white";
-                const seasonText = cell?.season ? `${SEASON_NAME[cell.season]}${cell.manual ? " (지정)" : " (자동)"}` : info?.row?.season === "normal" ? "평시로 고정" : eve ? "공휴일 전날 · 토요일 요금" : "";
-                const title = `${room.name} ${day}${info?.booking ? ` · ${info.booking.guest_name} (${STATUS[info.booking.status]})` : info?.row?.closed ? " · 닫힘" : ""}${seasonText ? ` · ${seasonText}` : ""}${info?.row?.note ? ` · ${info.row.note}` : ""}`;
-                return <td key={day} className="p-0">
-                  <button type="button" title={title} aria-label={title} aria-pressed={selected} onClick={() => pickCell(room.key, day)}
-                    className={`block w-full min-w-[38px] h-12 border rounded leading-tight ${tone} ${selected ? "ring-2 ring-gray-900" : ""}`}>
-                    <span className="block truncate px-0.5">{info?.booking ? info.booking.guest_name.slice(0, 3) : info?.row?.closed ? "닫힘" : price !== null ? man(price) : "–"}</span>
-                    {info?.row?.price != null && !info.booking && !info.row.closed && <span className="block text-[10px] text-gray-500">지정</span>}
-                  </button>
-                </td>;
-              })}
-            </tr>)}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-gray-600 flex flex-wrap gap-x-4 gap-y-1">
-        {[["#FEF3C7", "신청·결제 진행 중"], ["#DCFCE7", "확정"], ["#E5E7EB", "닫힘"], ["#FFF7ED", "준성수기"], ["#FFF1F2", "극성수기"], ["#F0F9FF", "공휴일 전날 (토요일 요금)"]].map(([color, label]) =>
-          <span key={label} className="inline-flex items-center gap-1"><span aria-hidden="true" style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, border: "1px solid #9CA3AF", background: color }} />{label}</span>)}
-        <span>숫자 = 그날의 1박 요금(만원) · ‘지정’ = 그날만 따로 넣은 요금</span>
-      </p>
       <fieldset disabled={busy} className="grid sm:grid-cols-4 gap-3 items-end">
         <div className="text-sm">적용할 객실
           <div className="flex gap-4 mt-2">{ROOMS.map(room => <label key={room.key} className="flex items-center gap-2"><input type="checkbox" checked={targets.includes(room.key)} onChange={e => setTargets(list => (e.target.checked ? [...list, room.key] : list.filter(k => k !== room.key)))} />{room.name}</label>)}</div>

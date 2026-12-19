@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BOOKABLE_FROM, BOOKABLE_TO, refundRateFor, PACKAGES, ROOM_META, type PkgKey, type RoomType } from "@/lib/hotel";
 import { downloadXlsx } from "@/lib/xlsx-download";
 import RoomInventoryClient from "./RoomInventoryClient";
+import HotelReservationCalendar from "./HotelReservationCalendar";
 import { STAY_FILTERS, stayOfProduct, type StayKey } from "@/lib/stay-admin";
 
 interface Reservation {
@@ -288,6 +289,12 @@ export default function ReservationsClient() {
     () => (stay ? rows.filter((r) => stayOfProduct(r.product_name) === stay) : rows),
     [rows, stay]
   );
+  const calendarBookings = useMemo(() => stayRows.flatMap(r => {
+    if (!["awaiting", "paid", "checked_in"].includes(r.status)) return [];
+    return [{ id: r.id, code: r.order_number, guest: r.buyer_name, room: r.product_name ? hotelRoom(r.product_name) : "객실 미지정",
+      start: r.stay_check_in, end: r.stay_check_out, label: STATUS[r.status].label,
+      tone: r.status === "paid" ? "confirmed" : r.status === "checked_in" ? "checked" : "pending" }];
+  }), [stayRows]);
   // 숙소 탭 라벨용 건수
   const stayCounts = useMemo(() => {
     const c: Record<string, number> = { "": rows.length, utop: 0, dangung: 0 };
@@ -495,13 +502,21 @@ export default function ReservationsClient() {
 
   return (
     <div className="ops-workspace">
-      <header className="ops-page-heading"><div><h1>숙박 예약 관리</h1><p>예약·호텔 전달·투숙일을 한 목록에서 확인하세요.</p></div><div className="ops-heading-actions">
+      <header className="ops-page-heading"><div><h1>숙박 예약 관리</h1><p>월간 달력에서 객실별 투숙일을 보고, 아래 목록에서 예약·호텔 전달을 관리하세요.</p></div><div className="ops-heading-actions">
         <button className="ops-button" aria-expanded={inventoryOpen} aria-controls="room-inventory" onClick={() => setInventoryOpen(!inventoryOpen)}>{inventoryOpen ? "재고 닫기" : "객실 재고"}</button>
         <button className="ops-button" disabled={loading || !!actingId || sending} onClick={() => { load(); loadPending(); }}>새로고침</button>
       </div></header>
       <section className="ops-reservation-scope"><label htmlFor="reservation-stay">숙소</label><select id="reservation-stay" value={stay} onChange={e => { setStay(e.target.value as "" | StayKey); setInfSel(""); }}>
         {STAY_FILTERS.map(s => <option key={s.key} value={s.key}>{s.label}{!loading && !error ? ` (${stayCounts[s.key] ?? 0}건)` : ""}</option>)}
-      </select><span>아래 요약·예약 목록·객실 재고에 함께 적용</span></section>
+      </select><span>아래 달력·요약·예약 목록·객실 재고에 함께 적용</span></section>
+      {!loading && !error && <HotelReservationCalendar today={todayISO()} bookings={calendarBookings} onBooking={booking => {
+        clearFilters(); setQuery(booking.code); setPage(1);
+        requestAnimationFrame(() => {
+          const search = document.getElementById("hotel-reservation-search");
+          search?.focus({ preventScroll: true });
+          search?.scrollIntoView({ block: "center" });
+        });
+      }} />}
       {!loading && !error && <div className="ops-summary-grid">
         <button aria-pressed={deliveryFilter === "pending"} onClick={() => focusDelivery("pending")}><span>호텔 미전달</span><strong>{stats.dNew + stats.dChange + stats.dCancel}<small>건</small></strong><small>신규 {stats.dNew} · 변경 {stats.dChange} · 취소 {stats.dCancel}</small></button>
         <button aria-pressed={deliveryFilter === "await_confirm"} onClick={() => focusDelivery("await_confirm")}><span>호텔 확인 대기</span><strong>{stats.dAwait}<small>건</small></strong><small>전달 후 확인이 필요한 예약 →</small></button>
@@ -511,7 +526,7 @@ export default function ReservationsClient() {
       {inventoryOpen && <section id="room-inventory" className="ops-inventory-panel"><div className="ops-section-heading"><h2>객실 재고</h2><span>예약 목록을 유지한 채 선택 숙소의 재고를 확인합니다.</span></div><RoomInventoryClient stay={stay} /></section>}
       <section className="ops-list-panel" aria-label="숙박 예약 목록">
         <div className="ops-toolbar">
-          <input className="ops-search" aria-label="예약 검색" value={query} onChange={e => setQuery(e.target.value)} placeholder="예약번호·예약자·연락처·객실 검색" />
+          <input id="hotel-reservation-search" className="ops-search" aria-label="예약 검색" value={query} onChange={e => setQuery(e.target.value)} placeholder="예약번호·예약자·연락처·객실 검색" />
           <select aria-label="예약 상태 필터" value={tab} onChange={e => setTab(e.target.value)}>{TABS.map(t => <option key={t.key} value={t.key}>{t.key ? t.label : "예약 상태 전체"}</option>)}</select>
           <select aria-label="호텔 전달 필터" value={deliveryFilter ?? ""} onChange={e => setDeliveryFilter(e.target.value as DeliveryState | "" | "pending")}><option value="">전달 상태 전체</option><option value="pending">미전달 전체</option>{Object.entries(DELIVERY_BADGE).map(([key, b]) => <option key={key} value={key}>{b.label}</option>)}</select>
           <select aria-label="예약 유입 필터" value={infSel} onChange={e => setInfSel(e.target.value)}><option value="">유입 전체</option>{influencerOptions.map(n => <option key={n} value={n}>@{n}</option>)}</select>
