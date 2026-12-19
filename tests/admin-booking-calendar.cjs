@@ -46,7 +46,7 @@ test("LIMEN displays independent nightly rates, reservation state, blocked days 
   const rooms = {one:{open:true},two:{open:true}};
   const config = {rooms,open:true,autoSeasons:false,address:"",checkInTime:"15:00",checkOutTime:"11:00"};
   const booked = {id:"fake",code:"LM-TEST",room:"two",status:"requested",guest_name:"예시 고객",check_in:"2026-12-19",check_out:"2026-12-21",created_at:"2026-12-01T00:00:00Z",estimate:{}};
-  const data = {today:"2026-12-19",config,days:[{day:"2026-12-19",room:"one",closed:true}],bookings:[booked],chart:{one:{"2026-12-19":{price:200000,rate:"custom"}},two:{}},events:[],seasonGuide:[],pay:false};
+  const data = {today:"2026-12-19",config,days:[{day:"2026-12-19",room:"one",closed:true}],bookings:[booked],calendarBookings:[{...booked,nights:["2026-12-19","2026-12-20"]}],chart:{one:{"2026-12-19":{price:200000,rate:"custom"}},two:{}},events:[],seasonGuide:[],pay:false};
   let call=0;
   const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){const value=[data,config][call++] ?? initial;return [value,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn}}).default;
   const html=renderToStaticMarkup(React.createElement(Admin));
@@ -63,7 +63,7 @@ test("LIMEN booking inspection clears a stale date edit but permits an intention
   const rooms = {one:{open:true},two:{open:true}};
   const config = {rooms,open:true,autoSeasons:false,address:"",checkInTime:"15:00",checkOutTime:"11:00"};
   const booking = {id:"jan",code:"LM-TEST",room:"two",status:"confirmed",guest_name:"예시 고객",check_in:"2027-01-02",check_out:"2027-01-03",created_at:"2026-12-01T00:00:00Z",estimate:{}};
-  const data = {today:"2026-12-19",config,days:[],bookings:[booking],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
+  const data = {today:"2026-12-19",config,days:[],bookings:[],calendarBookings:[{...booking,nights:["2027-01-02"]}],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
   let cursor = 0;
   const state = [data, config], writes = [];
   const fakeFetch = async (url, options) => {
@@ -90,6 +90,16 @@ test("LIMEN booking inspection clears a stale date edit but permits an intention
   assert.equal(disabled.props.disabled,true);
   disabled.props.onClick(); // Defense also holds if the handler is called directly.
   assert.equal(writes.length,0);
+  const focused = [];
+  const originalRaf = global.requestAnimationFrame, originalDocument = global.document;
+  global.requestAnimationFrame = fn => fn();
+  global.document = { getElementById(id) {
+    assert.ok(find(render(), el => el.type === "tr" && el.props.id === id));
+    return { focus: () => focused.push(id), scrollIntoView() {} };
+  } };
+  try { click("예약 목록에서 열기"); }
+  finally { global.requestAnimationFrame = originalRaf; global.document = originalDocument; }
+  assert.deepEqual(focused, ["limen-booking-jan"]);
   click("이전 달");
   click("원룸 · 2026-12-31 · 등록된 예약 표시 없음");
   click("다음 달");
@@ -98,4 +108,19 @@ test("LIMEN booking inspection clears a stale date edit but permits an intention
   assert.equal(writes.length,0);
   click("예약 닫기");
   assert.deepEqual(writes,[{action:"days",rooms:["one"],start:"2026-12-31",end:"2027-01-01",closed:true,note:""}]);
+});
+
+test("LIMEN renders a hold outside recent history, excludes its checkout, and opens its original detail row", () => {
+  const config = {rooms:{one:{open:true},two:{open:true}},open:true,autoSeasons:false,address:""};
+  const older = {id:"older",code:"LM-OLDER",room:"two",status:"confirmed",guest_name:"이전 예약",check_in:"2026-12-31",check_out:"2027-01-02",nights:["2026-12-31","2027-01-01"],created_at:"2026-09-01T00:00:00Z",estimate:{},amount:null};
+  const data = {today:"2026-12-19",config,days:[],bookings:[],calendarBookings:[older],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
+  const states = {0:data,1:config,5:"all",7:1,10:"older"};
+  let call=0;
+  const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){return [states[call++] ?? initial,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn}}).default;
+  const html=renderToStaticMarkup(React.createElement(Admin));
+  assert.match(html,/aria-label="투룸 · 2027-01-01 · 이전 예약 · 예약 확정"/);
+  assert.match(html,/aria-label="투룸 · 2027-01-02 · 등록된 예약 표시 없음"/);
+  assert.match(html,/예약 목록에서 열기/);
+  assert.match(html,/id="limen-booking-older"/);
+  assert.match(html,/선택한 이전 예약을 목록 맨 위/);
 });

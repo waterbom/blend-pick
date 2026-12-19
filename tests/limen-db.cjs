@@ -572,3 +572,44 @@ test('LIMEN card payment ledger (isolated PostgreSQL, fake gateway)', async t =>
     await db.close();
   }
 });
+
+test('LIMEN admin calendar reads held nights even past 300 newer booking records', async () => {
+  const db = new PGlite();
+  const now = new Date('2026-12-19T15:00:00Z'); // KST 12/20
+  const query = (sql, args) => db.query(sql, args);
+  const api = core.service({ query, connect: async () => ({ query, release() {} }) }, { now: () => now });
+  try {
+    await require('../scripts/prepare-limen.cjs').prepare({ query: sql => db.exec(sql) });
+    const add = (room, checkIn, checkOut) => api.adminCreate({ room, checkIn, checkOut, guests: 2, guestName: '예시고객', guestPhone: '' });
+    const old = await add('two', '2026-11-30', '2026-12-02');
+    const future = await add('two', '2027-01-02', '2027-01-04');
+    const sameDate = await add('one', '2027-01-02', '2027-01-04');
+    const afterWindow = await add('two', '2027-12-01', '2027-12-02');
+    const active = await add('one', '2027-01-05', '2027-01-06');
+    const expired = await add('two', '2027-01-05', '2027-01-06');
+    const checking = await add('two', '2027-01-06', '2027-01-07');
+    await query("UPDATE jshouse_bookings SET status='pending', expires_at=$1 WHERE id=$2", [now, expired.row.id]);
+    await query("UPDATE jshouse_bookings SET status='pending', expires_at=$1 WHERE id=$2", [new Date(+now + 60000), active.row.id]);
+    await query("UPDATE jshouse_bookings SET status='confirming', expires_at=$1 WHERE id=$2", [now, checking.row.id]);
+    await query(`INSERT INTO jshouse_bookings(id,code,request_id,owner_hash,status,room,check_in,check_out,guests,guest_name,guest_phone,created_at)
+      SELECT gen_random_uuid(),'DEMO-' || i,gen_random_uuid(),'fake','cancelled','two','2027-01-02','2027-01-04',2,'예시 고객','',$1::timestamptz + i * interval '1 second'
+      FROM generate_series(1,300) AS i`, [now]);
+    const { bookings, calendarBookings, chart } = await api.admin();
+    assert.equal(bookings.length, 300);
+    assert.ok(bookings.every(b => b.status === 'cancelled'));
+    const byId = new Map(calendarBookings.map(b => [b.id, b]));
+    assert.deepEqual(byId.get(old.row.id).nights, ['2026-12-01'], 'clip an earlier arrival to the first displayed night');
+    for (const stay of [future, sameDate]) {
+      assert.deepEqual(byId.get(stay.row.id).nights, ['2027-01-02','2027-01-03']);
+      assert.equal(byId.get(stay.row.id).code, stay.booking.code, 'older reservation details remain addressable');
+    }
+    assert.equal(byId.get(active.row.id).status, 'pending');
+    assert.equal(byId.get(checking.row.id).status, 'confirming');
+    assert.equal(byId.has(expired.row.id), false);
+    assert.equal(byId.has(afterWindow.row.id), false);
+    assert.equal(byId.size, 5);
+    assert.ok(chart.two['2027-01-02'].price > 0);
+  } finally {
+    await db.close();
+  }
+});

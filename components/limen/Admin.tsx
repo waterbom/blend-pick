@@ -32,6 +32,7 @@ type Config = {
 };
 type Data = {
   today: string; config: Config; days: DayRow[]; bookings: Booking[];
+  calendarBookings: (Booking & { nights: string[] })[];
   chart: Record<RoomKey, Record<string, ChartCell>>;
   seasonGuide: { key: string; label: string; text: string }[]; // 시즌 달력 안내 (손님 화면과 같은 글)
   holidaysUntil: string;        // 공휴일 표가 준비된 마지막 날
@@ -58,8 +59,6 @@ const QUIET = "bg-gray-100 text-gray-600", WAIT = "bg-amber-100 text-amber-900";
 const TONE: Record<Booking["status"], string> = {
   requested: WAIT, pending: WAIT, confirming: WAIT, cancelling: WAIT, confirmed: "bg-green-100 text-green-900", declined: QUIET, cancelled: QUIET, expired: QUIET,
 };
-// 날짜를 잡고 있는 상태
-const HOLDING: Booking["status"][] = ["requested", "pending", "confirming", "confirmed", "cancelling"];
 const EVENT: Record<string, string> = {
   requested: "예약 신청 접수", confirmed: "예약 확정", declined: "예약 거절", cancelled: "예약 취소", guest_cancelled: "손님이 신청 취소", guest_cancel_requested: "손님이 취소 요청",
   pay_started: "결제 시작", confirming: "결제 승인 요청", paid: "카드 결제 완료", pay_failed: "결제 승인 실패", pay_abandoned: "결제 중단",
@@ -87,7 +86,10 @@ export default function LimenAdmin() {
   const load = useCallback(() => fetch("/api/admin/limen", { cache: "no-store" }).then(async response => {
     const body = await response.json();
     if (!response.ok) throw Error(body.error || "불러오지 못했습니다.");
-    setData(body); setConfig(body.config);
+    if (!Array.isArray(body.calendarBookings)) throw Error("예약 달력을 불러오지 못했습니다. 다시 시도해 주세요.");
+    const next = body as Data;
+    setData(next); setConfig(next.config);
+    setCalendarBooking(id => next.calendarBookings.some(b => b.id === id) ? id : "");
   }), []);
   useEffect(() => { load().catch(e => setError((e as Error).message)); }, [load]);
 
@@ -152,9 +154,9 @@ export default function LimenAdmin() {
   const dayInfo = useMemo(() => {
     const map: Record<RoomKey, Map<string, { booking?: Booking; row?: DayRow }>> = { one: new Map(), two: new Map() };
     for (const row of data?.days ?? []) map[row.room]?.set(row.day, { row });
-    for (const b of data?.bookings ?? []) {
-      if (!HOLDING.includes(b.status) || !map[b.room]) continue;
-      for (let day = b.check_in; day < b.check_out; day = addDays(day, 1)) map[b.room].set(day, { ...map[b.room].get(day), booking: b });
+    for (const b of data?.calendarBookings ?? []) {
+      if (!map[b.room]) continue;
+      for (const day of b.nights) map[b.room].set(day, { ...map[b.room].get(day), booking: b });
     }
     return map;
   }, [data]);
@@ -182,11 +184,13 @@ export default function LimenAdmin() {
     !data.termsReady && "취소·환불 규정이 너무 짧습니다(20자 미만). 기본 설정에서 고치거나 비워서 표준 규정으로 되돌려 주세요.",
     !data.paymentReady && "서버에 토스 실결제 키가 설정되어 있지 않습니다.",
   ].filter((v): v is string => !!v);
-  const shown = data.bookings.filter(b => filter === "all" || b.status === filter);
+  const selectedBooking = data.calendarBookings.find(b => b.id === calendarBooking);
+  const history = data.bookings.filter(b => filter === "all" || b.status === filter);
+  const showOlderBooking = filter === "all" && !!selectedBooking && !history.some(b => b.id === selectedBooking.id);
+  const shown = showOlderBooking && selectedBooking ? [selectedBooking, ...history] : history;
   const base = new Date(`${data.today.slice(0, 7)}-01T00:00:00Z`); base.setUTCMonth(base.getUTCMonth() + month);
   const year = base.getUTCFullYear(), mo = base.getUTCMonth(), ym = `${year}-${String(mo + 1).padStart(2, "0")}`;
   const monthDays = Array.from({ length: new Date(Date.UTC(year, mo + 1, 0)).getUTCDate() }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
-  const selectedBooking = data.bookings.find(b => b.id === calendarBooking);
   const ready = !busy && dateSelection;
   const selectionLabel = dateSelection ? [
     targets.map(room => ROOM_NAME[room]).join(" · "),
@@ -244,7 +248,7 @@ export default function LimenAdmin() {
         </table>
       </div>
       <p className="hotel-month-key"><span data-tone="confirmed">예약 확정</span><span data-tone="requested">확인 대기</span><span data-tone="pending">결제 대기·확인 중</span><span data-tone="cancelling">환불 확인 중</span><span data-tone="closed">운영 차단</span></p>
-      <p className="hotel-month-note">요금 단위 만원 · * 날짜별 지정 요금 · 관리자에 불러온 예약만 표시하며 외부 달력은 포함하지 않습니다. 빈 칸이 판매 가능을 뜻하지는 않습니다.</p>
+      <p className="hotel-month-note">요금 단위 만원 · * 날짜별 지정 요금 · 해당 날짜의 객실 예약을 표시합니다. 외부 달력은 포함하지 않습니다. 빈 칸이 판매 가능을 뜻하지는 않습니다.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
         <p role="status">{selectionLabel ? <strong>설정 대상: {selectionLabel}</strong> : "날짜 설정 대상 없음"}</p>
         {range.start && <button type="button" className="underline" onClick={() => setRange({ start: "", end: "" })}>날짜 선택 지우기</button>}
@@ -267,6 +271,7 @@ export default function LimenAdmin() {
           <button type="button" disabled={busy} onClick={() => load().catch(e => setError((e as Error).message))}>새로고침 ↻</button>
         </div>
       </div>
+      {showOlderBooking && <p className="text-sm text-gray-600 mt-2">달력에서 선택한 이전 예약을 목록 맨 위에 표시합니다.</p>}
       <p className="text-sm text-gray-600 my-2">카드로 결제한 예약은 결제와 동시에 확정됩니다. 취소할 때는 ‘환불 취소’로 환불 금액을 정해 주세요. 결제 없이 들어온 신청은 그 객실의 날짜가 바로 마감으로 표시되고, 확정하면 유지되며 거절·취소하면 다시 열립니다.</p>
       <label className="flex items-center gap-2 text-sm my-3"><input type="checkbox" checked={notify} onChange={e => setNotify(e.target.checked)} />처리 결과를 손님에게 문자로 알리기{!data.smsConfigured && <span className="text-gray-500">(문자 설정이 없어 발송되지 않습니다)</span>}</label>
       <div className="overflow-auto">

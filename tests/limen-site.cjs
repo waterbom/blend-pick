@@ -530,7 +530,7 @@ test('LIMEN admin refund button validates whole won and explicitly confirms no-r
       check_in: '2026-12-10', check_out: '2026-12-11', guests: 2, guest_name: '테스트',
       created_at: '2026-11-28T00:00:00Z', paid_at: '2026-11-28T01:00:00Z', amount: 300000,
       refund_amount: null, estimate: { refundTerms: '테스트 약관' }, refund: spec.quote };
-    const data = { config, today: '2026-11-28', days: [], bookings: [booking], chart: { one: {}, two: {} },
+    const data = { config, today: '2026-11-28', days: [], bookings: [booking], calendarBookings: [], chart: { one: {}, two: {} },
       seasonGuide: [], events: [], holidaysUntil: '2028-12-25' };
     const prompts = [], confirmations = [], posts = [], messages = [];
     const browser = {
