@@ -509,6 +509,11 @@ export default function ReservationsClient() {
       <section className="ops-reservation-scope"><label htmlFor="reservation-stay">숙소</label><select id="reservation-stay" value={stay} onChange={e => { setStay(e.target.value as "" | StayKey); setInfSel(""); }}>
         {STAY_FILTERS.map(s => <option key={s.key} value={s.key}>{s.label}{!loading && !error ? ` (${stayCounts[s.key] ?? 0}건)` : ""}</option>)}
       </select><span>아래 달력·요약·예약 목록·객실 재고에 함께 적용</span></section>
+      {stay !== "utop" && <p className="ops-meta">
+        {stay === "dangung" ? "이 화면에는 일반 숙박 주문으로 등록된 단궁 예약만 표시됩니다. " : "전체는 일반 숙박 주문 기준입니다. "}
+        독채 직접 예약과 파티룸 예약·차단은 <a className="ops-text-button underline" href="/admin/dangung">단궁 관리</a>에서 확인하세요.
+        {!stay && <> 리멘 예약은 <a className="ops-text-button underline" href="/admin/limen">LIMEN 관리</a>에서 확인하세요.</>}
+      </p>}
       {!loading && !error && <HotelReservationCalendar today={todayISO()} bookings={calendarBookings} onBooking={booking => {
         clearFilters(); setQuery(booking.code); setPage(1);
         requestAnimationFrame(() => {
