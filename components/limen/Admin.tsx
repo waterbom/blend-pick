@@ -165,7 +165,11 @@ export default function LimenAdmin() {
     else setRange(day < range.start ? { start: day, end: range.start } : { start: range.start, end: day });
   }
   const rangeEnd = range.end || range.start;
-  const days = (patch: object, done: string) => void post({ action: "days", rooms: targets, start: range.start, end: rangeEnd, ...patch }, done);
+  const dateSelection = !calendarBooking && !!range.start && rangeEnd >= range.start && targets.length > 0;
+  const days = (patch: object, done: string) => {
+    if (busy || !dateSelection) return;
+    void post({ action: "days", rooms: targets, start: range.start, end: rangeEnd, ...patch }, done);
+  };
 
   if (!data || !config) return <div className="commerce-reservation-workspace max-w-[1660px] min-w-0 mx-auto space-y-6"><h1 className="text-2xl font-bold">LIMEN 예약</h1>{error ? <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
 
@@ -183,7 +187,12 @@ export default function LimenAdmin() {
   const year = base.getUTCFullYear(), mo = base.getUTCMonth(), ym = `${year}-${String(mo + 1).padStart(2, "0")}`;
   const monthDays = Array.from({ length: new Date(Date.UTC(year, mo + 1, 0)).getUTCDate() }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
   const selectedBooking = data.bookings.find(b => b.id === calendarBooking);
-  const ready = !busy && !!range.start && targets.length > 0;
+  const ready = !busy && dateSelection;
+  const selectionLabel = dateSelection ? [
+    targets.map(room => ROOM_NAME[room]).join(" · "),
+    range.start === rangeEnd ? range.start : range.start + " ~ " + rangeEnd,
+    (Math.round((Date.parse(rangeEnd) - Date.parse(range.start)) / DAY) + 1) + "일",
+  ].join(" · ") : "";
   // 공휴일 표가 달력 공개 기간보다 먼저 끝나면 그 뒤의 명절·공휴일 전날 요금이 자동으로 잡히지 않는다
   const holidaysShort = config.autoSeasons && addDays(data.today, config.windowDays) > data.holidaysUntil;
   const action = "border px-3 py-2 rounded bg-white disabled:opacity-40";
@@ -228,14 +237,19 @@ export default function LimenAdmin() {
             const title = [room.name, day, booking?.guest_name, label, info?.row?.note].filter(Boolean).join(" · ");
             const leading = !booking || index === 0 || dayInfo[room.key].get(monthDays[index - 1])?.booking?.id !== booking.id;
             return <td key={day} data-today={day === data.today}><button type="button" className="hotel-month-cell" aria-label={title} title={title} data-tone={tone === "confirming" ? "pending" : tone} aria-pressed={booking ? booking.id === calendarBooking : selected} onClick={() => {
-              if (booking) setCalendarBooking(booking.id);
+              if (booking) { setRange({ start: "", end: "" }); setCalendarBooking(booking.id); }
               else { setCalendarBooking(""); pickCell(room.key, day); }
             }}><span className="block truncate px-0.5">{booking ? (leading ? booking.guest_name || booking.code : "·") : info?.row?.closed ? "차단" : ""}</span></button></td>;
           })}</tr>)}</tbody>
         </table>
       </div>
       <p className="hotel-month-key"><span data-tone="confirmed">예약 확정</span><span data-tone="requested">확인 대기</span><span data-tone="pending">결제 대기·확인 중</span><span data-tone="cancelling">환불 확인 중</span><span data-tone="closed">운영 차단</span></p>
-      <p className="hotel-month-note">요금 단위 만원 · * 날짜별 지정 요금 · 달력은 관리자에 불러온 예약 기준이며 외부 달력은 포함하지 않습니다.</p>
+      <p className="hotel-month-note">요금 단위 만원 · * 날짜별 지정 요금 · 관리자에 불러온 예약만 표시하며 외부 달력은 포함하지 않습니다. 빈 칸이 판매 가능을 뜻하지는 않습니다.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+        <p role="status">{selectionLabel ? <strong>설정 대상: {selectionLabel}</strong> : "날짜 설정 대상 없음"}</p>
+        {range.start && <button type="button" className="underline" onClick={() => setRange({ start: "", end: "" })}>날짜 선택 지우기</button>}
+        <a className="underline" href="#limen-date-settings">날짜별 설정으로 이동</a>
+      </div>
       {selectedBooking && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm" role="status"><strong>{selectedBooking.guest_name || selectedBooking.code} · {ROOM_NAME[selectedBooking.room]}</strong><span>{selectedBooking.check_in} → {selectedBooking.check_out} · {STATUS[selectedBooking.status]}</span><button type="button" className="underline" onClick={() => {
         setFilter("all");
         requestAnimationFrame(() => {
@@ -289,16 +303,17 @@ export default function LimenAdmin() {
       </div>
     </section>
 
-    <section className="border rounded-xl p-5 space-y-4" aria-label="날짜별 설정">
+    <section id="limen-date-settings" className="border rounded-xl p-5 space-y-4 scroll-mt-24" aria-label="날짜별 설정">
       <h2 className="font-bold text-lg">날짜별 설정</h2>
+      <p className="text-sm font-semibold">{selectionLabel ? "설정 대상: " + selectionLabel : "객실과 날짜를 새로 선택해야 설정을 저장할 수 있습니다."}</p>
       <p className="text-sm text-gray-600">달력에서 시작일과 종료일을 고르거나 직접 입력하세요. 전화·타 플랫폼 예약일은 직접 차단할 수 있습니다.</p>
       {holidaysShort && <p className="p-3 bg-amber-50 text-amber-900 text-sm">공휴일 표가 {data.holidaysUntil}까지만 준비되어 있습니다. 그 뒤의 설·추석 연휴와 공휴일 전날은 자동으로 잡히지 않으니, 아래에서 날짜를 골라 시즌을 지정해 주세요.</p>}
       <fieldset disabled={busy} className="grid sm:grid-cols-4 gap-3 items-end">
         <div className="text-sm">적용할 객실
           <div className="flex gap-4 mt-2">{ROOMS.map(room => <label key={room.key} className="flex items-center gap-2"><input type="checkbox" checked={targets.includes(room.key)} onChange={e => setTargets(list => (e.target.checked ? [...list, room.key] : list.filter(k => k !== room.key)))} />{room.name}</label>)}</div>
         </div>
-        <label className="text-sm">시작일<input className={input} type="date" value={range.start} onChange={e => setRange(r => ({ ...r, start: e.target.value }))} /></label>
-        <label className="text-sm">종료일 (포함)<input className={input} type="date" value={range.end} min={range.start} onChange={e => setRange(r => ({ ...r, end: e.target.value }))} /></label>
+        <label className="text-sm">시작일<input className={input} type="date" value={range.start} onChange={e => { setCalendarBooking(""); setRange(r => ({ ...r, start: e.target.value })); }} /></label>
+        <label className="text-sm">종료일 (포함)<input className={input} type="date" value={range.end} min={range.start} onChange={e => { setCalendarBooking(""); setRange(r => ({ ...r, end: e.target.value })); }} /></label>
         <label className="text-sm">메모 <span className="text-gray-500">(선택 · 닫을 때 함께 저장)</span><input className={input} maxLength={80} value={dayNote} onChange={e => setDayNote(e.target.value)} placeholder="예: 타 플랫폼 예약" /></label>
       </fieldset>
       <div className="grid gap-3 text-sm">

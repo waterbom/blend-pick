@@ -58,3 +58,44 @@ test("LIMEN displays independent nightly rates, reservation state, blocked days 
   assert.match(html,/예약 닫기/);
   assert.match(html,/id="limen-booking-fake"/);
 });
+
+test("LIMEN booking inspection clears a stale date edit but permits an intentional cross-month range", async t => {
+  const rooms = {one:{open:true},two:{open:true}};
+  const config = {rooms,open:true,autoSeasons:false,address:"",checkInTime:"15:00",checkOutTime:"11:00"};
+  const booking = {id:"jan",code:"LM-TEST",room:"two",status:"confirmed",guest_name:"예시 고객",check_in:"2027-01-02",check_out:"2027-01-03",created_at:"2026-12-01T00:00:00Z",estimate:{}};
+  const data = {today:"2026-12-19",config,days:[],bookings:[booking],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
+  let cursor = 0;
+  const state = [data, config], writes = [];
+  const fakeFetch = async (url, options) => {
+    if (options?.method === "POST") writes.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>data};
+  };
+  t.mock.method(global, "fetch", fakeFetch);
+  const Admin = load("components/limen/Admin.tsx", {react:{...React,
+    useState(initial){const i=cursor++;if (!(i in state)) state[i]=initial;return [state[i],value=>{state[i]=typeof value==="function"?value(state[i]):value;}];},
+    useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn
+  }}).default;
+  const render=()=>{cursor=0;return Admin();};
+  const find=(tree,predicate)=>{
+    if(Array.isArray(tree)){for(const child of tree){const match=find(child,predicate);if(match)return match;}return null;}
+    if(!React.isValidElement(tree))return null;
+    return predicate(tree)?tree:find(tree.props.children,predicate);
+  };
+  const button=(tree,label)=>find(tree,el=>el.type==="button"&&(el.props["aria-label"]===label||el.props.children===label));
+  const click=(label)=>{const btn=button(render(),label);assert.ok(btn,label);btn.props.onClick();};
+  click("원룸 · 2026-12-20 · 등록된 예약 표시 없음");
+  click("다음 달");
+  click("투룸 · 2027-01-02 · 예시 고객 · 예약 확정");
+  const disabled=button(render(),"예약 닫기");
+  assert.equal(disabled.props.disabled,true);
+  disabled.props.onClick(); // Defense also holds if the handler is called directly.
+  assert.equal(writes.length,0);
+  click("이전 달");
+  click("원룸 · 2026-12-31 · 등록된 예약 표시 없음");
+  click("다음 달");
+  click("원룸 · 2027-01-01 · 등록된 예약 표시 없음");
+  assert.match(renderToStaticMarkup(render()),/원룸 · 2026-12-31 ~ 2027-01-01 · 2일/);
+  assert.equal(writes.length,0);
+  click("예약 닫기");
+  assert.deepEqual(writes,[{action:"days",rooms:["one"],start:"2026-12-31",end:"2027-01-01",closed:true,note:""}]);
+});
