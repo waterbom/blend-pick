@@ -216,6 +216,7 @@
 .hotel-month-key span{padding:3px 6px;border-radius:4px}
 .hotel-month [data-tone=confirmed]{background:#493021;color:white}.hotel-month [data-tone=checked]{background:#285a49;color:white}
 .hotel-month [data-tone=pending]{background:#f3dcac;color:#5c3e10}.hotel-month [data-tone=requested]{background:#d9e8ec;color:#193f49}
+.hotel-month [data-tone=cancel-requested]{background:#8a4026;color:white}
 .hotel-month [data-tone=cancelling]{background:#efd7d2;color:#782a22}.hotel-month [data-tone=closed]{background:#e5d9cd;color:#513d2e}
 .hotel-month-cell[aria-pressed=true]{box-shadow:inset 0 0 0 2px #846044}.hotel-month-cell[data-tone=empty]:hover{background:#f4e7d9}
 .hotel-month-note,.hotel-month-empty{margin-top:9px}

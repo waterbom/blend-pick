@@ -124,3 +124,30 @@ test("LIMEN renders a hold outside recent history, excludes its checkout, and op
   assert.match(html,/id="limen-booking-older"/);
   assert.match(html,/선택한 이전 예약을 목록 맨 위/);
 });
+
+test("LIMEN marks confirmed guest cancellation requests on both held nights and their preview, even outside recent history", () => {
+  const config = {rooms:{one:{open:true},two:{open:true}},open:true,autoSeasons:false,address:""};
+  const asked = {id:"asked",code:"LM-ASKED",room:"two",status:"confirmed",cancel_requested:true,guest_name:"취소 요청 고객",check_in:"2027-01-02",check_out:"2027-01-04",nights:["2027-01-02","2027-01-03"],created_at:"2026-09-01T00:00:00Z",estimate:{},amount:null};
+  const confirmed = {...asked,id:"confirmed",room:"one",guest_name:"확정 고객",cancel_requested:false};
+  const cancelling = {...asked,id:"cancelling",guest_name:"환불 확인 고객",status:"cancelling",nights:["2027-01-06"]};
+  const cancelled = {...asked,id:"cancelled",guest_name:"취소 완료 고객",status:"cancelled",nights:[]};
+  const moreRecent = Array.from({length:300},(_,i)=>({...cancelled,id:"newer-"+i,created_at:"2026-12-01T00:00:00Z"}));
+  for (const bookings of [[...moreRecent.slice(1),asked],moreRecent]) {
+    const data = {today:"2026-12-19",config,days:[],bookings,calendarBookings:[asked,confirmed,cancelling],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
+    const states = {0:data,1:config,5:"requested",7:1,10:"asked"};
+    let call=0;
+    const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){return [states[call++] ?? initial,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn}}).default;
+    const html=renderToStaticMarkup(React.createElement(Admin));
+    for (const date of ["2027-01-02","2027-01-03"]) {
+      const label = "투룸 · "+date+" · 취소 요청 고객 · 취소 요청 · 객실 유지 중";
+      assert.ok(html.includes('aria-label="'+label+'"'));
+    }
+    assert.equal((html.match(/class="hotel-month-cell"[^>]+data-tone="cancel-requested"[^>]*><span[^>]*>취소<br\/>요청/g) || []).length,2);
+    assert.match(html,/2027-01-02 → 2027-01-04 · 취소 요청 · 객실 유지 중/);
+    assert.match(html,/aria-label="투룸 · 2027-01-04 · 등록된 예약 표시 없음"/);
+    assert.match(html,/aria-label="원룸 · 2027-01-02 · 확정 고객 · 예약 확정"/);
+    assert.match(html,/aria-label="투룸 · 2027-01-06 · 환불 확인 고객 · 환불 확인 중"/);
+    assert.doesNotMatch(html,/취소 완료 고객/);
+    assert.match(html,/상단 건수·알림은 최근 등록 예약 300건 기준/);
+  }
+});

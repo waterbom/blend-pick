@@ -55,6 +55,9 @@ const STATUS: Record<Booking["status"], string> = {
   requested: "확인 대기", pending: "결제 대기", confirming: "결제 확인 중", confirmed: "예약 확정",
   cancelling: "환불 확인 중", cancelled: "취소", declined: "거절", expired: "결제 미완료",
 };
+const CANCEL_REQUEST_LABEL = "취소 요청 · 객실 유지 중";
+const hasCancelRequest = (booking: Booking) => booking.status === "confirmed" && booking.cancel_requested;
+const calendarStatus = (booking: Booking) => hasCancelRequest(booking) ? CANCEL_REQUEST_LABEL : STATUS[booking.status];
 const QUIET = "bg-gray-100 text-gray-600", WAIT = "bg-amber-100 text-amber-900";
 const TONE: Record<Booking["status"], string> = {
   requested: WAIT, pending: WAIT, confirming: WAIT, cancelling: WAIT, confirmed: "bg-green-100 text-green-900", declined: QUIET, cancelled: QUIET, expired: QUIET,
@@ -176,7 +179,7 @@ export default function LimenAdmin() {
   if (!data || !config) return <div className="commerce-reservation-workspace max-w-[1660px] min-w-0 mx-auto space-y-6"><h1 className="text-2xl font-bold">LIMEN 예약</h1>{error ? <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
 
   const waiting = data.bookings.filter(b => b.status === "requested"), upcoming = data.bookings.filter(b => b.status === "confirmed" && b.check_out >= data.today);
-  const cancelAsks = data.bookings.filter(b => b.status === "confirmed" && b.cancel_requested);
+  const cancelAsks = data.bookings.filter(hasCancelRequest);
   const unsettled = data.bookings.filter(b => b.status === "confirming" || b.status === "cancelling");
   // 카드 결제가 꺼져 있는 이유 (모두 해결되면 요금이 정해진 날짜부터 결제로 받는다)
   const payBlocks = [
@@ -215,6 +218,7 @@ export default function LimenAdmin() {
     {data.pay
       ? <p className="p-3 bg-green-50 text-green-900 text-sm">카드 결제를 받고 있습니다. 요금이 모두 정해진 일정은 손님이 토스 결제창에서 결제하면 바로 확정됩니다. 요금이 비어 있는 날짜는 결제 없이 신청으로 받습니다.</p>
       : <div className="p-3 bg-amber-50 text-amber-900 text-sm"><b>카드 결제가 꺼져 있어 모든 예약을 ‘신청 → 확정’으로 받고 있습니다.</b><ul className="list-disc pl-5 mt-1">{payBlocks.map(line => <li key={line}>{line}</li>)}</ul></div>}
+    <p className="text-xs text-gray-600">상단 건수·알림은 최근 등록 예약 300건 기준입니다. 달력은 별도로 표시 기간 내 객실을 점유하는 예약을 보여줍니다.</p>
     {unsettled.length > 0 && <p className="p-3 bg-amber-50 text-amber-900 text-sm">결제·환불 확인 중인 예약이 {unsettled.length}건 있습니다. 목록에서 ‘결제 상태 다시 확인’을 눌러 주세요. 확인 중인 날짜는 자동으로 열리지 않습니다.</p>}
     {cancelAsks.length > 0 && <p className="p-3 bg-amber-50 text-amber-900 text-sm">확정 예약 {cancelAsks.length}건에 손님의 취소 요청이 있습니다. 아래 목록에서 ‘취소 요청’ 표시를 확인해 주세요.</p>}
 
@@ -236,25 +240,26 @@ export default function LimenAdmin() {
           <tbody>{ROOMS.map(room => <tr key={room.key}><th scope="row" className="hotel-month-room">{room.name}{(!data.config.open || !data.config.rooms[room.key].open) && <small className="block font-normal">판매 중지</small>}</th>{monthDays.map((day, index) => {
             const info = dayInfo[room.key].get(day), booking = info?.booking;
             const selected = targets.includes(room.key) && !!range.start && day >= range.start && day <= rangeEnd;
-            const tone = booking?.status ?? (info?.row?.closed ? "closed" : "empty");
-            const label = booking ? STATUS[booking.status] : info?.row?.closed ? "운영 차단" : "등록된 예약 표시 없음";
+            const cancelRequested = !!booking && hasCancelRequest(booking);
+            const tone = cancelRequested ? "cancel-requested" : booking?.status ?? (info?.row?.closed ? "closed" : "empty");
+            const label = booking ? calendarStatus(booking) : info?.row?.closed ? "운영 차단" : "등록된 예약 표시 없음";
             const title = [room.name, day, booking?.guest_name, label, info?.row?.note].filter(Boolean).join(" · ");
             const leading = !booking || index === 0 || dayInfo[room.key].get(monthDays[index - 1])?.booking?.id !== booking.id;
             return <td key={day} data-today={day === data.today}><button type="button" className="hotel-month-cell" aria-label={title} title={title} data-tone={tone === "confirming" ? "pending" : tone} aria-pressed={booking ? booking.id === calendarBooking : selected} onClick={() => {
               if (booking) { setRange({ start: "", end: "" }); setCalendarBooking(booking.id); }
               else { setCalendarBooking(""); pickCell(room.key, day); }
-            }}><span className="block truncate px-0.5">{booking ? (leading ? booking.guest_name || booking.code : "·") : info?.row?.closed ? "차단" : ""}</span></button></td>;
+            }}>{cancelRequested ? <span aria-hidden="true" className="block whitespace-nowrap">취소<br />요청</span> : <span className="block truncate px-0.5">{booking ? (leading ? booking.guest_name || booking.code : "·") : info?.row?.closed ? "차단" : ""}</span>}</button></td>;
           })}</tr>)}</tbody>
         </table>
       </div>
-      <p className="hotel-month-key"><span data-tone="confirmed">예약 확정</span><span data-tone="requested">확인 대기</span><span data-tone="pending">결제 대기·확인 중</span><span data-tone="cancelling">환불 확인 중</span><span data-tone="closed">운영 차단</span></p>
+      <p className="hotel-month-key"><span data-tone="confirmed">예약 확정</span><span data-tone="cancel-requested">{CANCEL_REQUEST_LABEL}</span><span data-tone="requested">확인 대기</span><span data-tone="pending">결제 대기·확인 중</span><span data-tone="cancelling">환불 확인 중</span><span data-tone="closed">운영 차단</span></p>
       <p className="hotel-month-note">요금 단위 만원 · * 날짜별 지정 요금 · 해당 날짜의 객실 예약을 표시합니다. 외부 달력은 포함하지 않습니다. 빈 칸이 판매 가능을 뜻하지는 않습니다.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
         <p role="status">{selectionLabel ? <strong>설정 대상: {selectionLabel}</strong> : "날짜 설정 대상 없음"}</p>
         {range.start && <button type="button" className="underline" onClick={() => setRange({ start: "", end: "" })}>날짜 선택 지우기</button>}
         <a className="underline" href="#limen-date-settings">날짜별 설정으로 이동</a>
       </div>
-      {selectedBooking && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm" role="status"><strong>{selectedBooking.guest_name || selectedBooking.code} · {ROOM_NAME[selectedBooking.room]}</strong><span>{selectedBooking.check_in} → {selectedBooking.check_out} · {STATUS[selectedBooking.status]}</span><button type="button" className="underline" onClick={() => {
+      {selectedBooking && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm" role="status"><strong>{selectedBooking.guest_name || selectedBooking.code} · {ROOM_NAME[selectedBooking.room]}</strong><span>{selectedBooking.check_in} → {selectedBooking.check_out} · {calendarStatus(selectedBooking)}</span><button type="button" className="underline" onClick={() => {
         setFilter("all");
         requestAnimationFrame(() => {
           const row = document.getElementById(`limen-booking-${selectedBooking.id}`);
