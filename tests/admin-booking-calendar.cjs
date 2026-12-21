@@ -48,7 +48,7 @@ test("LIMEN displays independent nightly rates, reservation state, blocked days 
   const booked = {id:"fake",code:"LM-TEST",room:"two",status:"requested",guest_name:"예시 고객",check_in:"2026-12-19",check_out:"2026-12-21",created_at:"2026-12-01T00:00:00Z",estimate:{}};
   const data = {today:"2026-12-19",config,days:[{day:"2026-12-19",room:"one",closed:true}],bookings:[booked],calendarBookings:[{...booked,nights:["2026-12-19","2026-12-20"]}],chart:{one:{"2026-12-19":{price:200000,rate:"custom"}},two:{}},events:[],seasonGuide:[],pay:false};
   let call=0;
-  const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){const value=[data,config][call++] ?? initial;return [value,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn}}).default;
+  const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){const value=[data,config][call++] ?? initial;return [value,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn,useRef:initial=>({current:initial})}}).default;
   const html=renderToStaticMarkup(React.createElement(Admin));
   assert.ok(html.indexOf("예약 달력") < html.indexOf("예약 목록 · 처리"));
   assert.match(html,/원룸 1박 요금/);
@@ -73,7 +73,7 @@ test("LIMEN booking inspection clears a stale date edit but permits an intention
   t.mock.method(global, "fetch", fakeFetch);
   const Admin = load("components/limen/Admin.tsx", {react:{...React,
     useState(initial){const i=cursor++;if (!(i in state)) state[i]=initial;return [state[i],value=>{state[i]=typeof value==="function"?value(state[i]):value;}];},
-    useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn
+    useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn,useRef:initial=>({current:initial})
   }}).default;
   const render=()=>{cursor=0;return Admin();};
   const find=(tree,predicate)=>{
@@ -116,7 +116,7 @@ test("LIMEN renders a hold outside recent history, excludes its checkout, and op
   const data = {today:"2026-12-19",config,days:[],bookings:[],calendarBookings:[older],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
   const states = {0:data,1:config,5:"all",7:1,10:"older"};
   let call=0;
-  const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){return [states[call++] ?? initial,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn}}).default;
+  const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){return [states[call++] ?? initial,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn,useRef:initial=>({current:initial})}}).default;
   const html=renderToStaticMarkup(React.createElement(Admin));
   assert.match(html,/aria-label="투룸 · 2027-01-01 · 이전 예약 · 예약 확정"/);
   assert.match(html,/aria-label="투룸 · 2027-01-02 · 등록된 예약 표시 없음"/);
@@ -136,7 +136,7 @@ test("LIMEN marks confirmed guest cancellation requests on both held nights and 
     const data = {today:"2026-12-19",config,days:[],bookings,calendarBookings:[asked,confirmed,cancelling],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
     const states = {0:data,1:config,5:"requested",7:1,10:"asked"};
     let call=0;
-    const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){return [states[call++] ?? initial,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn}}).default;
+    const Admin = load("components/limen/Admin.tsx",{react:{...React,useState(initial){return [states[call++] ?? initial,()=>{}];},useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn,useRef:initial=>({current:initial})}}).default;
     const html=renderToStaticMarkup(React.createElement(Admin));
     for (const date of ["2027-01-02","2027-01-03"]) {
       const label = "투룸 · "+date+" · 취소 요청 고객 · 취소 요청 · 객실 유지 중";
@@ -150,4 +150,92 @@ test("LIMEN marks confirmed guest cancellation requests on both held nights and 
     assert.doesNotMatch(html,/취소 완료 고객/);
     assert.match(html,/상단 건수·알림은 최근 등록 예약 300건 기준/);
   }
+});
+
+test("LIMEN separates save success, unknown POST, and read-only refresh recovery", async t => {
+  const config = {rooms:{one:{open:true},two:{open:true}},open:true,autoSeasons:false};
+  const draft = {id:"demo",code:"LM-TEST",room:"two",status:"requested",guest_name:"예시 고객",check_in:"2026-12-19",check_out:"2026-12-20",created_at:"2026-12-01T00:00:00Z",estimate:{},amount:null};
+  const base = {today:"2026-12-19",config,days:[],bookings:[draft],chart:{one:{},two:{}},events:[],seasonGuide:[],pay:false};
+  const fill = booking => ({...base,bookings:[booking],calendarBookings:[{...booking,nights:[booking.check_in]}]});
+  const ok = body => ({ok:true,status:200,json:async()=>body});
+  const fail = status => ({ok:false,status,json:async()=>({error:"요청이 거절됐습니다."})});
+  t.mock.method(global, "fetch", async (_url, options) => {
+    const next = queue.shift();
+    assert.ok(next,"unexpected request");
+    assert.equal(options.method ?? "GET", next[0]);
+    if (next[0] === "POST") posts.push(JSON.parse(options.body));
+    if (next[1] instanceof Error) throw next[1];
+    return next[1];
+  });
+  const oldWindow = global.window;
+  global.window = {confirm:()=>true,prompt:()=>""};
+  let queue, posts;
+  try {
+    for (const [name, mutation, after] of [
+      ["legacy", ok({id:draft.id}), ok({...base,bookings:[{...draft,status:"confirmed"}]})],
+      ["refresh outage", ok({id:draft.id}), fail(503)],
+      ["POST rejected", fail(400), undefined],
+      ["POST unknown", new Error("connection lost"), undefined],
+      ["current", ok({id:draft.id}), ok(fill({...draft,status:"confirmed"}))]
+    ]) {
+      let cursor=0;
+      const state=[fill(draft),config], ref={current:false};
+      posts=[]; queue=[["POST",mutation],...(after?[["GET",after]]:[])];
+      const Admin=load("components/limen/Admin.tsx",{react:{...React,
+        useState(initial){const i=cursor++;if(!(i in state))state[i]=initial;return [state[i],v=>{state[i]=typeof v==="function"?v(state[i]):v;}];},
+        useMemo:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn,useRef:()=>ref
+      }}).default;
+      const render=()=>{cursor=0;return Admin();};
+      const find=(tree,label)=>{
+        if(Array.isArray(tree))return tree.map(x=>find(x,label)).find(Boolean);
+        if(!React.isValidElement(tree))return;
+        if(tree.type==="button"&&tree.props.children===label)return tree;
+        return find(tree.props.children,label);
+      };
+      const html=()=>renderToStaticMarkup(render());
+      const confirm=find(render(),"확정");
+      // First "확정" is the list filter, so select the row's button by its class.
+      const buttonIn=(tree,label,cls)=>{
+        if(Array.isArray(tree))return tree.map(x=>buttonIn(x,label,cls)).find(Boolean);
+        if(!React.isValidElement(tree))return;
+        if(tree.type==="button"&&tree.props.children===label&&tree.props.className?.includes(cls))return tree;
+        return buttonIn(tree.props.children,label,cls);
+      };
+      assert.ok(confirm,name);
+      buttonIn(render(),"확정","bg-green-800").props.onClick();
+      await new Promise(setImmediate);
+      assert.equal(posts.length,1,name);
+      assert.equal(queue.length,0,name);
+      if (name==="POST rejected") {
+        assert.match(html(),/요청이 거절됐습니다/);
+        assert.doesNotMatch(html(),/예약을 확정했습니다/);
+        assert.equal(buttonIn(render(),"확정","bg-green-800").props.disabled,false);
+      } else if (name==="refresh outage" || name==="POST unknown") {
+        const result=html();
+        assert.match(result,name==="refresh outage"?/서버 응답은 받았지만/:/처리 결과를 확인하지 못했습니다/);
+        assert.equal(result.includes("예시 고객님 예약을 확정했습니다."),name==="refresh outage");
+        assert.doesNotMatch(result,/hotel-month-grid/);
+        const disabled=buttonIn(render(),"확정","bg-green-800");
+        assert.equal(disabled.props.disabled,true);
+        disabled.props.onClick();
+        assert.equal(posts.length,1);
+        queue.push(["GET",ok(fill({...draft,status:"confirmed"}))]);
+        await find(render(),"목록 새로고침").props.onClick();
+        assert.match(html(),/hotel-month-grid/);
+        assert.doesNotMatch(html(),/불러오지 못했습니다|처리 결과를 확인하지 못했습니다/);
+      } else {
+        assert.match(html(),/예시 고객님 예약을 확정했습니다/);
+        if (name==="legacy") {
+          assert.match(html(),/예약 목록 · 처리/);
+          assert.match(html(),/기본 설정 저장/);
+          assert.doesNotMatch(html(),/hotel-month-grid/);
+          queue.push(["GET",ok(fill({...draft,status:"confirmed"}))]);
+          await find(render(),"달력 새로고침").props.onClick();
+        }
+        assert.match(html(),/hotel-month-grid/);
+      }
+      assert.equal(posts.length,1,name);
+      assert.equal(queue.length,0,name);
+    }
+  } finally { global.window=oldWindow; }
 });

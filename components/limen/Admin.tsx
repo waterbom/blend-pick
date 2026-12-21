@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 // LIMEN 예약 관리 — 예약 확정/거절, 카드 결제 예약 환불 취소, 블럭표(객실×날짜 예약 현황)와 날짜별 설정,
 // 직접 예약 등록, 객실 요금표·기본 설정.
@@ -32,7 +32,7 @@ type Config = {
 };
 type Data = {
   today: string; config: Config; days: DayRow[]; bookings: Booking[];
-  calendarBookings: (Booking & { nights: string[] })[];
+  calendarBookings?: (Booking & { nights: string[] })[];
   chart: Record<RoomKey, Record<string, ChartCell>>;
   seasonGuide: { key: string; label: string; text: string }[]; // 시즌 달력 안내 (손님 화면과 같은 글)
   holidaysUntil: string;        // 공휴일 표가 준비된 마지막 날
@@ -86,32 +86,62 @@ export default function LimenAdmin() {
   const [calendarBooking, setCalendarBooking] = useState("");
   const [dayPrice, setDayPrice] = useState(""), [dayNote, setDayNote] = useState("");
 
-  const load = useCallback(() => fetch("/api/admin/limen", { cache: "no-store" }).then(async response => {
-    const body = await response.json();
-    if (!response.ok) throw Error(body.error || "불러오지 못했습니다.");
-    if (!Array.isArray(body.calendarBookings)) throw Error("예약 달력을 불러오지 못했습니다. 다시 시도해 주세요.");
-    const next = body as Data;
-    setData(next); setConfig(next.config);
-    setCalendarBooking(id => next.calendarBookings.some(b => b.id === id) ? id : "");
-  }), []);
-  useEffect(() => { load().catch(e => setError((e as Error).message)); }, [load]);
+  const [stale, setStale] = useState(false);
+  const [syncError, setSyncError] = useState("");
+  const operation = useRef(false);
+  const locked = busy || stale;
 
-  async function post(body: object, done = "저장했습니다.") {
-    setBusy(true); setError(""); setNotice("");
+  const load = useCallback(async () => {
+    const response = await fetch("/api/admin/limen", { cache: "no-store" });
+    const body = await response.json();
+    if (!response.ok || !Array.isArray(body?.bookings) || !body?.config) {
+      throw Error("최신 예약 목록과 설정을 불러오지 못했습니다.");
+    }
+    const next = body as Data;
+    const calendar = Array.isArray(next.calendarBookings) ? next.calendarBookings : undefined;
+    setData({ ...next, calendarBookings: calendar }); setConfig(next.config);
+    setCalendarBooking(id => calendar?.some(b => b.id === id) ? id : "");
+    if (!calendar) setRange({ start: "", end: "" });
+    setStale(false); setSyncError("");
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (operation.current) return;
+    operation.current = true; setBusy(true); setError("");
+    try { await load(); }
+    catch { setStale(true); setSyncError("최신 예약 목록과 설정을 불러오지 못했습니다. 목록을 새로고침해 주세요."); }
+    finally { operation.current = false; setBusy(false); }
+  }, [load]);
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  async function post(body: { action: string } & Record<string, unknown>, done: string | ((booking: { status?: string; refundAmount?: number }) => string) = "저장했습니다.") {
+    if (operation.current || stale) return false;
+    operation.current = true; setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/admin/limen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const result = await response.json();
-      if (!response.ok) throw Error(result.error || "처리하지 못했습니다.");
-      await load(); setNotice(done);
+      const result = await response.json().catch(() => null);
+      if (body.action !== "refund" && body.action !== "reconcile" && [400, 401, 403, 404, 422].includes(response.status) && result?.error) {
+        setError(result.error);
+        return false;
+      }
+      if (!response.ok || !result || typeof result !== "object") throw Error();
+      setNotice(typeof done === "function" ? done(result) : done);
+      try { await load(); }
+      catch {
+        setStale(true); setRange({ start: "", end: "" }); setCalendarBooking("");
+        setSyncError("서버 응답은 받았지만 최신 목록을 불러오지 못했습니다. 다시 실행하지 말고 목록을 새로고침해 주세요.");
+      }
       return true;
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setStale(true); setRange({ start: "", end: "" }); setCalendarBooking("");
+      setSyncError("처리 결과를 확인하지 못했습니다. 다시 실행하기 전에 목록을 새로고침해 주세요.");
       return false;
     } finally {
-      setBusy(false);
+      operation.current = false; setBusy(false);
     }
   }
   function decide(b: Booking, decision: "confirm" | "decline" | "cancel") {
+    if (operation.current || stale) return;
     const label = { confirm: "확정", decline: "거절", cancel: "취소" }[decision];
     const note = decision === "confirm" ? "" : window.prompt(`${b.guest_name}님 예약을 ${label}합니다. 내부 메모를 남기려면 적어 주세요. (손님에게는 보이지 않습니다)`, "");
     if (note === null) return;
@@ -121,7 +151,7 @@ export default function LimenAdmin() {
   // 카드 결제 예약 취소 — 손님이 동의한 규정을 보고 환불 금액을 정한다 (0 = 환불 없이 취소).
   // 표준 규정에 동의한 예약은 서버가 규정대로 계산한 금액을 미리 채워 준다.
   function refund(b: Booking) {
-    if (b.amount === null) return;
+    if (operation.current || stale || b.amount === null) return;
     const guide = b.refund
       ? `표준 규정 기준 환불 금액은 ${won(b.refund.refund)}입니다. (${b.refund.basis}${b.refund.asked ? " · 손님이 취소를 요청한 날 기준" : " · 오늘 기준"}${b.refund.percent ? ` → ${b.refund.percent}% 공제` : " → 전액 환불"})\n천재지변·숙소 사정이면 전액을 환불해 주세요.`
       : "예약 목록의 ‘동의한 환불 규정’을 먼저 확인한 뒤 금액을 직접 입력해 주세요.";
@@ -147,7 +177,10 @@ export default function LimenAdmin() {
       : `${won(amount)}을 카드로 환불하고 예약을 취소할까요?`;
     if (!window.confirm(`${confirmation}\n취소하면 되돌릴 수 없고, 날짜가 다시 열립니다.`)) return;
     const done = noRefund ? `${b.guest_name}님 예약을 환불 없이 취소했습니다.` : `${b.guest_name}님 예약을 취소하고 ${won(amount)}을 환불했습니다.`;
-    void post({ action: "refund", id: b.id, amount, reason: reason.trim(), notify }, done);
+    void post({ action: "refund", id: b.id, amount, reason: reason.trim(), notify }, booking =>
+      booking.status === "cancelled" && booking.refundAmount === amount ? done :
+      booking.status === "cancelling" ? "환불 결과를 확인 중입니다. 다시 환불하지 말고 예약 목록의 결제 상태를 확인해 주세요." :
+      "예약 목록에서 취소 상태와 실제 환불액을 확인해 주세요.");
   }
   const field = <K extends keyof Config>(key: K, value: Config[K]) => setConfig(c => (c ? { ...c, [key]: value } : c));
   const roomField = <K extends keyof RoomRates>(room: RoomKey, key: K, value: RoomRates[K]) =>
@@ -172,11 +205,11 @@ export default function LimenAdmin() {
   const rangeEnd = range.end || range.start;
   const dateSelection = !calendarBooking && !!range.start && rangeEnd >= range.start && targets.length > 0;
   const days = (patch: object, done: string) => {
-    if (busy || !dateSelection) return;
+    if (locked || !dateSelection) return;
     void post({ action: "days", rooms: targets, start: range.start, end: rangeEnd, ...patch }, done);
   };
 
-  if (!data || !config) return <div className="commerce-reservation-workspace max-w-[1660px] min-w-0 mx-auto space-y-6"><h1 className="text-2xl font-bold">LIMEN 예약</h1>{error ? <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
+  if (!data || !config) return <div className="commerce-reservation-workspace max-w-[1660px] min-w-0 mx-auto space-y-6"><h1 className="text-2xl font-bold">LIMEN 예약</h1>{syncError ? <div role="alert" className="p-3 bg-red-50 text-red-800"><p>{syncError}</p><button type="button" className="underline" disabled={busy} onClick={refresh}>목록 새로고침</button></div> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
 
   const waiting = data.bookings.filter(b => b.status === "requested"), upcoming = data.bookings.filter(b => b.status === "confirmed" && b.check_out >= data.today);
   const cancelAsks = data.bookings.filter(hasCancelRequest);
@@ -187,14 +220,14 @@ export default function LimenAdmin() {
     !data.termsReady && "취소·환불 규정이 너무 짧습니다(20자 미만). 기본 설정에서 고치거나 비워서 표준 규정으로 되돌려 주세요.",
     !data.paymentReady && "서버에 토스 실결제 키가 설정되어 있지 않습니다.",
   ].filter((v): v is string => !!v);
-  const selectedBooking = data.calendarBookings.find(b => b.id === calendarBooking);
+  const selectedBooking = data.calendarBookings?.find(b => b.id === calendarBooking);
   const history = data.bookings.filter(b => filter === "all" || b.status === filter);
   const showOlderBooking = filter === "all" && !!selectedBooking && !history.some(b => b.id === selectedBooking.id);
   const shown = showOlderBooking && selectedBooking ? [selectedBooking, ...history] : history;
   const base = new Date(`${data.today.slice(0, 7)}-01T00:00:00Z`); base.setUTCMonth(base.getUTCMonth() + month);
   const year = base.getUTCFullYear(), mo = base.getUTCMonth(), ym = `${year}-${String(mo + 1).padStart(2, "0")}`;
   const monthDays = Array.from({ length: new Date(Date.UTC(year, mo + 1, 0)).getUTCDate() }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
-  const ready = !busy && dateSelection;
+  const ready = !locked && dateSelection;
   const selectionLabel = dateSelection ? [
     targets.map(room => ROOM_NAME[room]).join(" · "),
     range.start === rangeEnd ? range.start : range.start + " ~ " + rangeEnd,
@@ -210,6 +243,7 @@ export default function LimenAdmin() {
       <a className="text-sm underline" href="/hotel/limen" target="_blank" rel="noopener noreferrer">손님 화면 열기 ↗</a>
     </div>
     {error && <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p>}
+    {syncError && <div role="alert" className="p-3 bg-amber-50 text-amber-900"><p>{syncError}</p><button type="button" className="underline" disabled={busy} onClick={refresh}>목록 새로고침</button></div>}
     {notice && <p role="status" className="p-3 bg-green-50 text-green-900">{notice}</p>}
 
     <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -222,7 +256,7 @@ export default function LimenAdmin() {
     {unsettled.length > 0 && <p className="p-3 bg-amber-50 text-amber-900 text-sm">결제·환불 확인 중인 예약이 {unsettled.length}건 있습니다. 목록에서 ‘결제 상태 다시 확인’을 눌러 주세요. 확인 중인 날짜는 자동으로 열리지 않습니다.</p>}
     {cancelAsks.length > 0 && <p className="p-3 bg-amber-50 text-amber-900 text-sm">확정 예약 {cancelAsks.length}건에 손님의 취소 요청이 있습니다. 아래 목록에서 ‘취소 요청’ 표시를 확인해 주세요.</p>}
 
-    <div className="hotel-month" aria-labelledby="limen-month-title">
+    {!stale && data.calendarBookings ? <div className="hotel-month" aria-labelledby="limen-month-title">
       <div className="hotel-month-heading"><div><p className="hotel-month-eyebrow">LIMEN 운영</p><h2 id="limen-month-title">예약 달력</h2>
         <p>객실별 1박 요금과 예약 상태를 봅니다. 예약 칸은 상세 확인, 빈 칸은 날짜 설정에 사용할 수 있어요.</p></div>
         <div className="hotel-month-nav"><button type="button" aria-label="이전 달" disabled={month === 0} onClick={() => { setCalendarBooking(""); setMonth(m => m - 1); }}>←</button><strong aria-live="polite">{year}년 {mo + 1}월</strong>
@@ -267,13 +301,13 @@ export default function LimenAdmin() {
           row?.scrollIntoView({ block: "center" });
         });
       }}>예약 목록에서 열기</button></div>}
-    </div>
+    </div> : <section className="border rounded-xl p-5" aria-label="예약 달력"><h2 className="font-bold text-lg">예약 달력</h2><p>현재 예약 달력을 표시할 수 없습니다.</p>{!stale && <button type="button" className="underline" disabled={busy} onClick={refresh}>달력 새로고침</button>}</section>}
     <section className="border rounded-xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-bold text-lg">예약 목록 · 처리</h2>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {([["requested", `확인 대기 ${waiting.length}`], ["confirmed", "확정"], ["all", "전체"]] as const).map(([key, label]) => <button key={key} type="button" onClick={() => setFilter(key)} className={`px-3 py-1.5 rounded-full border ${filter === key ? "bg-gray-900 text-white border-gray-900" : ""}`}>{label}</button>)}
-          <button type="button" disabled={busy} onClick={() => load().catch(e => setError((e as Error).message))}>새로고침 ↻</button>
+          <button type="button" disabled={busy} onClick={refresh}>새로고침 ↻</button>
         </div>
       </div>
       {showOlderBooking && <p className="text-sm text-gray-600 mt-2">달력에서 선택한 이전 예약을 목록 맨 위에 표시합니다.</p>}
@@ -300,11 +334,11 @@ export default function LimenAdmin() {
                 : typeof b.estimate?.total === "number" ? <>예상 {won(b.estimate.total)}<span className="block text-gray-500">결제 없음</span></> : "요금 미설정"}</td>
               <td className="p-2"><span className={`inline-block px-2 py-1 rounded-full text-xs font-bold ${TONE[b.status]}`}>{STATUS[b.status]}</span>{b.cancel_requested && <span className="block mt-1 text-xs font-bold text-red-700">취소 요청</span>}</td>
               <td className="p-2 space-x-2">
-                {b.status === "requested" && <><button type="button" disabled={busy} className="bg-green-800 text-white px-3 py-1.5 rounded" onClick={() => decide(b, "confirm")}>확정</button><button type="button" disabled={busy} className="border px-3 py-1.5 rounded" onClick={() => decide(b, "decline")}>거절</button></>}
+                {b.status === "requested" && <><button type="button" disabled={locked} className="bg-green-800 text-white px-3 py-1.5 rounded" onClick={() => decide(b, "confirm")}>확정</button><button type="button" disabled={locked} className="border px-3 py-1.5 rounded" onClick={() => decide(b, "decline")}>거절</button></>}
                 {b.status === "confirmed" && (b.paid_at
-                  ? <button type="button" disabled={busy} className="border border-red-300 text-red-800 px-3 py-1.5 rounded" onClick={() => refund(b)}>환불 취소</button>
-                  : <button type="button" disabled={busy} className="border border-red-300 text-red-800 px-3 py-1.5 rounded" onClick={() => decide(b, "cancel")}>예약 취소</button>)}
-                {(b.status === "confirming" || b.status === "cancelling") && <button type="button" disabled={busy} className="border px-3 py-1.5 rounded" onClick={() => void post({ action: "reconcile", id: b.id }, "결제 기록을 다시 확인했습니다.")}>결제 상태 다시 확인</button>}
+                  ? <button type="button" disabled={locked} className="border border-red-300 text-red-800 px-3 py-1.5 rounded" onClick={() => refund(b)}>환불 취소</button>
+                  : <button type="button" disabled={locked} className="border border-red-300 text-red-800 px-3 py-1.5 rounded" onClick={() => decide(b, "cancel")}>예약 취소</button>)}
+                {(b.status === "confirming" || b.status === "cancelling") && <button type="button" disabled={locked} className="border px-3 py-1.5 rounded" onClick={() => void post({ action: "reconcile", id: b.id }, "결제 기록을 다시 확인했습니다.")}>결제 상태 다시 확인</button>}
               </td>
             </tr>)}
           </tbody>
@@ -318,7 +352,7 @@ export default function LimenAdmin() {
       <p className="text-sm font-semibold">{selectionLabel ? "설정 대상: " + selectionLabel : "객실과 날짜를 새로 선택해야 설정을 저장할 수 있습니다."}</p>
       <p className="text-sm text-gray-600">달력에서 시작일과 종료일을 고르거나 직접 입력하세요. 전화·타 플랫폼 예약일은 직접 차단할 수 있습니다.</p>
       {holidaysShort && <p className="p-3 bg-amber-50 text-amber-900 text-sm">공휴일 표가 {data.holidaysUntil}까지만 준비되어 있습니다. 그 뒤의 설·추석 연휴와 공휴일 전날은 자동으로 잡히지 않으니, 아래에서 날짜를 골라 시즌을 지정해 주세요.</p>}
-      <fieldset disabled={busy} className="grid sm:grid-cols-4 gap-3 items-end">
+      <fieldset disabled={locked} className="grid sm:grid-cols-4 gap-3 items-end">
         <div className="text-sm">적용할 객실
           <div className="flex gap-4 mt-2">{ROOMS.map(room => <label key={room.key} className="flex items-center gap-2"><input type="checkbox" checked={targets.includes(room.key)} onChange={e => setTargets(list => (e.target.checked ? [...list, room.key] : list.filter(k => k !== room.key)))} />{room.name}</label>)}</div>
         </div>
@@ -357,7 +391,7 @@ export default function LimenAdmin() {
     }}>
       <h2 className="font-bold text-lg">3. 예약 직접 등록</h2>
       <p className="text-sm text-gray-600">전화·다른 채널로 받은 예약을 넣으면 바로 확정으로 등록되고 그 객실의 날짜가 마감됩니다.</p>
-      <fieldset disabled={busy} className="grid sm:grid-cols-4 gap-3">
+      <fieldset disabled={locked} className="grid sm:grid-cols-4 gap-3">
         <label className="text-sm">객실<select className={input} name="room" defaultValue="two" required>{ROOMS.map(room => <option key={room.key} value={room.key}>{room.name} (최대 {config.rooms[room.key].guests}인)</option>)}</select></label>
         <label className="text-sm">입실일<input className={input} name="checkIn" type="date" required /></label>
         <label className="text-sm">퇴실일<input className={input} name="checkOut" type="date" required /></label>
@@ -366,13 +400,13 @@ export default function LimenAdmin() {
         <label className="text-sm">휴대폰 번호 <span className="text-gray-500">(선택)</span><input className={input} name="guestPhone" inputMode="tel" placeholder="01012345678" /></label>
         <label className="text-sm sm:col-span-2">메모 <span className="text-gray-500">(선택)</span><input className={input} name="memo" maxLength={300} /></label>
       </fieldset>
-      <button disabled={busy} className="bg-gray-900 text-white px-4 py-2 rounded">예약 등록</button>
+      <button disabled={locked} className="bg-gray-900 text-white px-4 py-2 rounded">예약 등록</button>
     </form>
 
     <form className="border rounded-xl p-5 space-y-4" onSubmit={e => { e.preventDefault(); void post({ action: "config", config }, "기본 설정을 저장했습니다. 손님 화면에 바로 반영됩니다."); }}>
       <h2 className="font-bold text-lg">4. 객실 요금표 · 기본 설정</h2>
       <p className="text-sm text-gray-600">요금표는 손님 화면의 ‘객실과 요금’과 달력에 그대로 표시됩니다. 요금 칸을 비우면 그 요일·시즌은 요금 없이 신청으로만 받습니다. 주소·시간처럼 비워 둔 항목은 ‘예약 확정 시 안내’로 표시됩니다.</p>
-      <fieldset disabled={busy} className="space-y-4">
+      <fieldset disabled={locked} className="space-y-4">
         <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={config.open} onChange={e => field("open", e.target.checked)} />예약 받기 <span className="font-normal text-sm text-gray-600">(끄면 두 객실 모두 예약을 받지 않습니다)</span></label>
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
@@ -421,7 +455,7 @@ export default function LimenAdmin() {
         <label className="block text-sm">예약 영역 공지 한 줄<input className={input} maxLength={200} value={config.notice} onChange={e => field("notice", e.target.value)} /></label>
         <label className="block text-sm">이용 안내 <span className="text-gray-500">(한 줄에 하나씩 · 손님 화면 ‘머무는 동안 지켜 주세요’에 표시)</span><textarea className={`${input} min-h-28`} maxLength={2000} value={config.rules} onChange={e => field("rules", e.target.value)} placeholder={"예: 실내 전 구역 금연\n예: 밤 10시 이후에는 조용히"} /></label>
       </fieldset>
-      <button disabled={busy} className="bg-gray-900 text-white px-4 py-2 rounded">기본 설정 저장</button>
+      <button disabled={locked} className="bg-gray-900 text-white px-4 py-2 rounded">기본 설정 저장</button>
     </form>
 
     <details className="border rounded-xl p-5">
