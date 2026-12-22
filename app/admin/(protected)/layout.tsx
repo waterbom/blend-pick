@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { verifyAdminToken } from "@/lib/auth";
 import AdminSidebar from "@/components/admin/AdminSidebar";
+import AgentPanel from "@/components/admin/agent/AgentPanel";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const site = await currentAdminSite();
@@ -19,6 +20,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <div className="admin-commerce" data-admin-site={site.key}>
           <AdminSidebar siteKey={site.key} />
           <main className="commerce-main"><AdminWorkspaceHeader siteKey={site.key} /><div id="admin-content" tabIndex={-1} className="commerce-content">{children}</div></main>
+          <AgentPanel />
         </div>
       );
     }

@@ -8,7 +8,7 @@ const PURCHASE_KEY = "meta-purchases-v1";
 
 export function isPixelRoute(path: string) {
   const route = path.replace(/^\/sanji(?=\/|$)/, "") || "/";
-  return !/^\/(admin|api|auth|login|signup|register|mypage|my|account|orders|reservations|influencer)(\/|$)/.test(route)
+  return !/^\/(admin|agent|api|auth|login|signup|register|mypage|my|account|orders|reservations|influencer)(\/|$)/.test(route)
     && route !== "/hotel/lookup";
 }
 
