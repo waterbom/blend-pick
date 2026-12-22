@@ -1415,7 +1415,7 @@ export default function ProductFormClient({ mode, productId, initialStep=0 }: Pr
             main_image:images[0],shipping_type:form.shipping_type,shipping_cost:Number(form.shipping_cost),
             free_shipping_threshold:Number(form.free_shipping_threshold),per_unit_shipping_cost:Number(form.per_unit_shipping_cost),
             island_shipping_cost:Number(form.island_shipping_cost),remote_zipcodes:form.remote_zipcodes,installation_cost:Number(form.installation_cost),
-            expected_ship_date:form.expected_ship_date},currentSiteKey);
+            expected_ship_date:form.expected_ship_date,product_facts:factsDraft},currentSiteKey);
           return <section className="border rounded p-4 bg-white space-y-2" aria-label="검색 정보 자동 점검">
             <h2 className="font-bold">검색 정보 자동 점검</h2>
             <p className="text-sm text-gray-600">상품명·브랜드·상세 설명으로 검색 정보가 자동 구성됩니다. 아래 미리보기는 실제 검색 결과와 다를 수 있습니다.</p>

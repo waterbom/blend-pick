@@ -11,7 +11,7 @@ import { cookies } from "next/headers";
 import ProductDetail from "@/components/ProductDetail";
 import ProductPolicy from "@/components/blend/ProductPolicy";
 import policyStyles from "@/components/blend/ProductPolicy.module.css";
-import { expectedShipLabel } from "@/lib/checkout-draft";
+import { productExpectedShipLabel } from "@/lib/checkout-draft";
 import { shippingLabel } from "@/lib/shipping";
 
 // 인플루언서 전용 링크(?inf=) 검증 — 존재하는 인플루언서만 귀속 (호텔 공구와 동일 패턴)
@@ -253,7 +253,7 @@ export default async function ProductDetailPage({
       />
       <ProductSearchSummary scheduled={!!shipChoices} product={product} site="blendpick" options={options} />
       <div className={policyStyles.layout}>
-        <ProductPolicy shipping={shippingLabel(product)} schedule={shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date)} />
+        <ProductPolicy shipping={shippingLabel(product)} schedule={shipChoices ? "옵션과 수량 선택 후 출고일 지정" : productExpectedShipLabel(product)} />
       </div>
     </main>
   );

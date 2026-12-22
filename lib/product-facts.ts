@@ -2,6 +2,7 @@ export const PRODUCT_FACT_MAX_LENGTH = 500;
 export const PRODUCT_FACT_FIELDS = {
   components: "포함 구성·중량",
   storage: "보관 방법",
+  dispatch: "출고 안내 (일반 소요기간)",
   useBy: "소비기한 안내",
   allergens: "알레르기 안내",
   precautions: "섭취·사용 시 주의사항",
@@ -16,7 +17,7 @@ export type ProductFactKey = keyof typeof PRODUCT_FACT_FIELDS;
 export type ProductFactKind = keyof typeof PRODUCT_FACT_KIND_LABELS;
 export const PRODUCT_FACT_KIND_LABELS = { food: "식품", goods: "생활용품", other: "기타" } as const;
 const fieldsByKind: Record<ProductFactKind, readonly ProductFactKey[]> = {
-  food: ["components", "storage", "useBy", "allergens", "precautions"],
+  food: ["components", "storage", "useBy", "allergens", "precautions", "dispatch"],
   goods: ["components", "model", "materials", "care", "certification", "warranty", "precautions"],
   other: ["components", "precautions", "warranty"],
 };

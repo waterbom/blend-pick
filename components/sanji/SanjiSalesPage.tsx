@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { PADO_ANNOUNCEMENT, padoPreviewHold, sanjiOfferName, sanjiPriceBasis, sanjiScopedOffer } from "@/lib/sanji-offer-copy";
 import { useShipDates } from "@/components/ShipDatePicker";
 import type { ShipConfig } from "@/lib/ship-dates";
-import { expectedShipLabel } from "@/lib/checkout-draft";
+import { productExpectedShipLabel } from "@/lib/checkout-draft";
 import { addGuestItems } from "@/lib/guest-cart";
 import { submitCartItems } from "@/lib/buyer-flow";
 import { commerceParams, trackCartAdded } from "@/lib/analytics";
@@ -323,7 +323,7 @@ export default function SanjiSalesPage({ shipChoices=null, previewChoices=null, 
     : stats.sold >= 10 ? `누적 ${stats.sold.toLocaleString()}개 판매` : "";
 
   const origin = product.origin_country?.trim() || product.origin?.trim();
-  const shipDateLabel = visibleChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date);
+  const shipDateLabel = visibleChoices ? "옵션과 수량 선택 후 출고일 지정" : productExpectedShipLabel(product);
   const feeNotes = [regionalShippingEnabled(product) && "지정 지역 추가 배송비는 주문서에서 확인", Number(product.installation_cost) > 0 && "설치비 별도"].filter(Boolean).join(" · ");
   const infoRows: [string, string][] = [
     ["판매처", product.brand || "산지픽"],

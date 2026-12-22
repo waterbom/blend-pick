@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path');
 async function prepare(pool){
- for(const file of ['buyer-convenience.sql','verified-product-facts-20261208.sql'])
+ for(const file of ['buyer-convenience.sql','verified-product-facts-20261208.sql','verified-mochi-facts-20261222.sql'])
   await pool.query(fs.readFileSync(path.join(__dirname,'../ops/sql',file),'utf8'));
 }
 module.exports={prepare};

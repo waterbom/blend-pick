@@ -11,7 +11,7 @@ import DsSelect from "@/components/DsSelect";
 import RollingWon from "@/components/RollingWon";
 import { useShipDates } from "@/components/ShipDatePicker";
 import type { ShipConfig } from "@/lib/ship-dates";
-import { expectedShipLabel } from "@/lib/checkout-draft";
+import { productExpectedShipLabel } from "@/lib/checkout-draft";
 import { addGuestItems } from "@/lib/guest-cart";
 import { useSiteKey } from "@/components/SiteContext";
 import { submitCartItems } from "@/lib/buyer-flow";
@@ -472,7 +472,7 @@ export default function ProductDetail({
             )}
           </div>
 
-          <p className="text-sm mt-3">{shipChoices ? "옵션과 수량 선택 후 출고일 지정" : expectedShipLabel(product.expected_ship_date)}</p>
+          <p className="text-sm mt-3">{shipChoices ? "옵션과 수량 선택 후 출고일 지정" : productExpectedShipLabel(product)}</p>
           {/* 배송 */}
           <div className="py-3 mb-4 text-sm" style={{ borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)", color: "var(--text-secondary)" }}>
             {shippingLabel(product)}

@@ -10,7 +10,7 @@ import { crabWeekdaysOnly, earliestShipDate, shipDateError, shippingMemoWithDate
 import { validateBuyerName } from "@/lib/validate-name";
 import { tossMobilePhone, payErrorMessage } from "@/lib/pay-utils";
 import CheckoutItemEditor from "@/components/CheckoutItemEditor";
-import { CHECKOUT_DRAFT_KEY,restoreCheckoutForm,expectedShipLabel } from "@/lib/checkout-draft";
+import { CHECKOUT_DRAFT_KEY,restoreCheckoutForm,productExpectedShipLabel } from "@/lib/checkout-draft";
 import { useEffect, useState } from "react";
 import { optionText } from "@/lib/buyer-flow";
 import { useRouter } from "next/navigation";
@@ -27,6 +27,7 @@ export interface CartItem {
   shipChoices?: ShipConfig;
   parent_option_id?: string|null;
   expected_ship_date?:string|null;
+  product_facts?:unknown;
   availableOptions?:{id:string;name:string;value:string;price:number;stock:number}[];
   id: string;
   quantity: number;
@@ -296,7 +297,7 @@ export default function CartCheckoutClient({ site, clientKey, phoneVerifyRequire
                     <p className="text-xs" style={{ color: "var(--text-muted)" }}>{item.brand}</p>
                   )}
                   <p className="checkout-item-name" style={{ color: "var(--text-primary)" }}>{item.name}</p>
-                  {item.ship_date ? <p className="text-sm font-semibold">{shipLabel(item.ship_date)}</p> : !item.is_addon&&<p className="text-xs">{expectedShipLabel(item.expected_ship_date)}</p>}
+                  {item.ship_date ? <p className="text-sm font-semibold">{shipLabel(item.ship_date)}</p> : !item.is_addon&&<p className="text-xs">{productExpectedShipLabel(item)}</p>}
                   {item.option_value && (
                     <p className="text-xs" style={{ color: "var(--accent)" }}>
                       {optionText(item.option_name, item.option_value)}

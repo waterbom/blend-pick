@@ -1,6 +1,6 @@
 import { SITES, type SiteKey } from "@/lib/sites";
 import { shippingLabel } from "@/lib/shipping";
-import { expectedShipLabel } from "@/lib/checkout-draft";
+import { productExpectedShipLabel } from "@/lib/checkout-draft";
 
 export interface SeoProduct {
   id?: string; name: string; brand?: string | null; category?: string | null;
@@ -10,6 +10,7 @@ export interface SeoProduct {
   shipping_type?: string; shipping_cost?: number | null; free_shipping_threshold?: number | null;
   per_unit_shipping_cost?: number | null; island_shipping_cost?: number | null; remote_zipcodes?: string | null; installation_cost?: number | null;
   expected_ship_date?: string | null;
+  product_facts?: unknown;
 }
 export interface SeoOption { name?: string; value?: string; extra_price: number; stock: number; is_active: boolean; }
 export function plainText(value?: string | null): string {
@@ -34,14 +35,15 @@ export function productSeo(p: SeoProduct, site: SiteKey) {
   const shipping = p.shipping_type ? shippingLabel({...p, shipping_type:p.shipping_type, shipping_cost:p.shipping_cost ?? 0}) : "";
   const facts = [name, origin ? "원산지 " + origin : "", text.slice(0, 160), shipping].filter(Boolean);
   const description = facts.join(" · ").slice(0, 230);
+  const schedule = productExpectedShipLabel(p);
   const missing = [
     !name && "상품명을 입력해주세요.",
     !p.main_image && "대표 이미지를 등록해주세요.",
     text.length < 40 && "상세 페이지에 규격·구성·보관법 등 실제 상품 설명을 글로 보충해주세요.",
     site === "sanjipick" && !origin && "원산지를 입력해주세요.",
-    !p.expected_ship_date && "출고 예정일을 확인해주세요.",
+    !p.expected_ship_date && schedule === "출고 일정 확인 중" && "출고 예정일을 확인해주세요.",
   ].filter((v): v is string => Boolean(v));
-  return {title, description, text, origin, shipping, schedule:expectedShipLabel(p.expected_ship_date), missing};
+  return {title, description, text, origin, shipping, schedule, missing};
 }
 export function imageUrl(value:string|null|undefined, base:string):string|undefined {
   if(!value) return undefined;

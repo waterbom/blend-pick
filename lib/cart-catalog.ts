@@ -13,6 +13,7 @@ export async function resolveCartItem(item:any,site:SiteKey,db:Pick<typeof shopP
   if(!result.ok)throw new CartSelectionError(result.error);
   const pr=await db.query(`SELECT id AS product_id,name,brand,price,main_image,status,stock,shipping_type,shipping_cost,free_shipping_threshold,per_unit_shipping_cost,
     to_jsonb(products_shop)->>'expected_ship_date' AS expected_ship_date,
+    to_jsonb(products_shop)->'product_facts' AS product_facts,
     to_jsonb(products_shop)->>'supplier_name' AS supplier_name,to_jsonb(products_shop)->>'release_address' AS release_address,to_jsonb(products_shop)->>'shipping_carrier' AS shipping_carrier
     FROM products_shop WHERE id=$1`,[item.product_id]);
   const opts=await db.query('SELECT id,name,value,extra_price,link_price,stock,is_active FROM product_options WHERE product_id=$1 AND removed_at IS NULL',[item.product_id]);
