@@ -186,3 +186,38 @@
  .admin-commerce .ops-period-row label{max-width:100%;flex-wrap:wrap}
  .admin-commerce .ops-period-row input{max-width:100%}
 }
+
+/* Month view shared by lodging admin screens only. */
+.hotel-month{--hm-line:#d8c5b3;--hm-paper:#fbf7f2;--hm-ink:#382315;min-width:0;margin:0;padding:clamp(12px,2vw,24px);background:var(--hm-paper);border:1px solid var(--hm-line);border-radius:14px;color:var(--hm-ink)}
+.hotel-month-heading{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+.hotel-month-heading h2{font-size:clamp(22px,3vw,30px);font-weight:700;line-height:1.2;margin:3px 0 6px}
+.hotel-month-heading p,.hotel-month-note,.hotel-month-empty{font-size:12px;line-height:1.5;color:#685342}
+.hotel-month-heading .hotel-month-eyebrow{font-weight:700;color:#805a43}
+.hotel-month-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.hotel-month-nav button{border:1px solid var(--hm-line);border-radius:5px;padding:5px 10px;min-height:36px;background:#fffdf9}
+.hotel-month-nav button:disabled{opacity:.45}
+.hotel-month-scroll{max-width:100%;overflow:auto;border:1px solid var(--hm-line);background:#fffdf9;overscroll-behavior-inline:contain}
+.hotel-month :is(button,[tabindex]):focus-visible{outline:2px solid #78523a;outline-offset:-2px}
+.hotel-month-grid{width:100%;table-layout:fixed;border-spacing:0;font-size:11px;text-align:center;font-variant-numeric:tabular-nums}
+.hotel-month-room-col{width:126px}.hotel-month-day-col{width:47px}
+.hotel-month-grid :is(th,td){border-block-end:1px solid var(--hm-line);border-inline-end:1px solid var(--hm-line);padding:0;height:40px}
+.hotel-month-grid thead th{height:37px;background:#f3e9df;font-weight:700}.hotel-month-grid thead small{display:block;font-size:10px}
+.hotel-month-grid thead [data-weekend=true]{color:#9c402d;background:#f5e3db}
+.hotel-month-grid thead [data-today=true]{background:#422a1b;color:white}.hotel-month-grid td[data-today=true]{background:#f8ebdc}
+.hotel-month-grid .hotel-month-room{position:sticky;left:0;z-index:2;background:#f6eee5;text-align:left;padding:4px 9px;overflow-wrap:anywhere;font-weight:650}
+.hotel-month-grid .hotel-month-rate td{height:29px;background:#f8f0e7;color:#695444}
+.hotel-month-grid .hotel-month-rate [data-season=peak]{background:#f7ddd6;color:#8c3121}
+.hotel-month-grid .hotel-month-rate [data-season=shoulder]{background:#f6ead8;color:#754b28}
+.hotel-month-grid .hotel-month-span{padding:3px 2px}
+.hotel-month-bar,.hotel-month-cell{position:relative;width:100%;min-height:38px;display:block;font-weight:650;line-height:1.15}
+.hotel-month-bar{padding:4px 5px;text-align:left;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hotel-month-bar small{display:block;font-size:10px;font-weight:500;text-overflow:ellipsis;overflow:hidden}
+.hotel-month-key{display:flex;gap:6px 12px;flex-wrap:wrap;margin-top:12px;font-size:11px}
+.hotel-month-key span{padding:3px 6px;border-radius:4px}
+.hotel-month [data-tone=confirmed]{background:#493021;color:white}.hotel-month [data-tone=checked]{background:#285a49;color:white}
+.hotel-month [data-tone=pending]{background:#f3dcac;color:#5c3e10}.hotel-month [data-tone=requested]{background:#d9e8ec;color:#193f49}
+.hotel-month [data-tone=cancel-requested]{background:#8a4026;color:white}
+.hotel-month [data-tone=cancelling]{background:#efd7d2;color:#782a22}.hotel-month [data-tone=closed]{background:#e5d9cd;color:#513d2e}
+.hotel-month-cell[aria-pressed=true]{box-shadow:inset 0 0 0 2px #846044}.hotel-month-cell[data-tone=empty]:hover{background:#f4e7d9}
+.hotel-month-note,.hotel-month-empty{margin-top:9px}
+@media(max-width:640px){.hotel-month-room-col{width:99px}.hotel-month-grid .hotel-month-room{padding:4px 6px}.hotel-month-heading{align-items:flex-start}}
