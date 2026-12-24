@@ -1,0 +1,129 @@
+/* 븨움(VIEUM) — limen.css 위에 얹는 이 숙소만의 규칙. 모든 규칙은 .vm 아래에만 적용된다.
+   디자인 언어와 움직임은 limen.css 를 그대로 쓰고, 색(붉은 벽돌·소나무)과 새로 만든 구역만 여기서 정한다.
+   오버 규칙은 @media (hover:hover) 안에, 움직임은 transform · opacity 만 — limen.css 와 같은 원칙이다. */
+.vm{--oak:#A9654A;--oak-deep:#8A4A33;--oak-tint:#F1E1D8;--pine:#4E5F48}
+.vm-draft{position:relative;z-index:70;padding:10px 20px;background:#7A1F1F;color:#fff;font-size:14px;text-align:center}
+.vm .lm-hero-door{aspect-ratio:3/4.1;background:var(--stone)}
+.vm .lm-hero-door img{object-fit:cover}
+.vm .lm-hero-title{font-size:clamp(38px,5.6vw,86px);line-height:1.16}
+/* 넓은 원본 사진은 얼굴이 되는 부분이 잘리지 않게 틀을 넓힌다 */
+.vm .lm-tour-frame{aspect-ratio:3/3.6}
+.vm .lm-room-photo{width:100%;aspect-ratio:4/4.4;border-radius:clamp(120px,18vw,240px) clamp(120px,18vw,240px) 0 0;margin:0}
+.vm-snapshot-photos figure img{aspect-ratio:3/4;object-fit:cover}
+
+/* 판매 기간 */
+.vm-sale{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 18px;padding:18px var(--gutter);background:var(--ink);color:var(--bone);font-size:14.5px}
+.vm-sale b{padding:4px 12px;border-radius:999px;background:var(--oak);font-size:12.5px;font-weight:500}
+.vm-sale a{min-height:32px;padding:4px 0;border-bottom:1px solid var(--bone-soft);font-size:13.5px}
+
+/* 바깥 공간 */
+.vm-outdoor{background:var(--paper)}
+.vm-outdoor-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(32px,4.6vw,64px) clamp(14px,2vw,28px)}
+.vm-outdoor-grid li{display:grid;gap:10px;align-content:start}
+.vm-outdoor-grid li:nth-child(-n+2){grid-column:span 2}
+.vm-outdoor-grid figure{overflow:hidden;margin-bottom:8px;border-radius:20px;background:var(--stone);aspect-ratio:3/4}
+.vm-outdoor-grid li:nth-child(-n+2) figure{aspect-ratio:4/3;border-radius:clamp(20px,3vw,40px)}
+.vm-outdoor-grid img{width:100%;height:100%;object-fit:cover;transition:transform 1.2s var(--ease)}
+@media (hover:hover){.vm-outdoor-grid li:hover img{transform:scale(1.035)}}
+.vm-outdoor-grid h3{font-size:clamp(20px,2.1vw,30px);font-weight:300;line-height:1.3;letter-spacing:-.035em}
+.vm-outdoor-grid li>p:last-child{font-size:15px;line-height:1.8;color:var(--soft);word-break:keep-all}
+
+/* 객실이 하나뿐인 요금 안내 — 사진 옆에 설명을 둔다 */
+.vm .lm-room-grid{grid-template-columns:minmax(0,1fr)}
+.vm .lm-room{grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:clamp(32px,6vw,96px);padding-right:0;align-content:center}
+.vm .lm-room-photo{grid-row:1/span 7}
+.vm .lm-room>:not(.lm-room-photo){grid-column:2}
+.vm .lm-room>.lm-room-en{align-self:end}
+.vm .lm-rates-long dl div{grid-template-columns:48px minmax(0,1fr)}
+.vm .lm-rates-long dd small{display:none}
+
+/* 짧은 영상 */
+.vm-clips{padding:clamp(56px,8vw,112px) 0 0;background:var(--paper)}
+.vm-clips ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.6vw,22px)}
+.vm-clips button{position:relative;display:block;width:100%;overflow:hidden;border-radius:18px;background:var(--stone)}
+.vm-clips video{display:block;width:100%;height:auto;aspect-ratio:9/16;object-fit:cover}
+.vm-clips span{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;padding:34px 16px 14px;background:linear-gradient(rgba(18,17,16,0),rgba(18,17,16,.62));color:#fff;font-size:14px}
+.vm-clips i{font-size:11px;font-style:normal}
+
+/* 비치된 편의물품 */
+.vm-items{background:var(--paper)}
+.vm-items .lm-head{gap:14px;margin-bottom:clamp(28px,4vw,52px)}
+.vm-items-group{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px clamp(20px,3vw,44px);padding:clamp(22px,2.6vw,34px) 0;border-top:1px solid var(--line-strong)}
+.vm-items-group h3{font-size:15px;font-weight:500}
+.vm-items-group ul{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:20px clamp(10px,1.4vw,18px)}
+.vm-items-group li{display:grid;gap:10px;align-content:start}
+.vm-items-group img{width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:14px;background:var(--stone)}
+.vm-items-group span{font-size:13.5px;line-height:1.45;color:var(--soft);text-align:center;word-break:keep-all}
+
+/* 빠른 날짜 고르기 */
+.vm-quick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
+.vm-quick>small{margin-right:6px;font-size:12.5px;color:var(--mute)}
+.vm-quick button{display:inline-flex;align-items:baseline;gap:10px;min-height:44px;padding:9px 18px;border:1px solid var(--line-strong);border-radius:999px;font-size:13.5px;text-align:left;transition:background .3s,color .3s,border-color .3s}
+.vm-quick b{font-weight:500}
+.vm-quick span{color:var(--mute);transition:color .3s}
+@media (hover:hover){.vm-quick button:hover{border-color:var(--ink)}}
+.vm-quick button[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:var(--bone)}
+.vm-quick button[aria-pressed="true"] span{color:var(--bone-soft)}
+
+/* ── 예약·결제 페이지 ── */
+.vm-co-head{display:flex;align-items:center;justify-content:space-between;gap:16px;height:72px;max-width:1160px;margin:0 auto;padding:0 var(--gutter)}
+.vm-co-head>a:last-child:not(.lm-wordmark){display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:var(--soft)}
+.vm-co{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px clamp(28px,4vw,56px);align-items:start;max-width:1160px;margin:0 auto;padding:clamp(20px,3vw,40px) var(--gutter) 96px}
+.vm-co>h1{grid-column:1/-1;font-size:clamp(28px,3.4vw,44px)}
+.vm-co form{display:grid;gap:18px;min-width:0}
+.vm-co-card{display:grid;gap:18px;padding:clamp(20px,2.6vw,32px);border:1px solid var(--line-strong);border-radius:24px;background:var(--paper);min-width:0}
+.vm-co-card h2{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:500;letter-spacing:-.03em;word-break:keep-all}
+.vm-co-card h2 span{display:grid;place-items:center;flex-shrink:0;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--bone);font-size:12.5px;letter-spacing:0}
+.vm-co-card fieldset{display:grid;gap:16px;margin:0;padding:0;border:0;min-width:0}
+.vm-refund{display:grid}
+.vm-refund li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(92px,auto);align-items:baseline;gap:8px 18px;padding:13px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+.vm-refund li:first-child{border-top:1px solid var(--line-strong)}
+.vm-refund b{font-weight:500}
+.vm-refund em{font-style:normal;text-align:right;color:var(--soft)}
+.vm-refund li[data-level="full"] b{color:var(--pine)}
+.vm-refund li[data-level="none"]{color:var(--mute)}
+.vm-co-bar{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.vm-co-bar p{display:grid;gap:2px}
+.vm-co-bar small{font-size:12.5px;color:var(--mute)}
+.vm-co-bar b{font-size:20px;font-weight:500;letter-spacing:-.03em}
+.vm-co-side{position:sticky;top:24px;display:grid;gap:18px;padding:16px 16px 24px;border-radius:24px;background:var(--night);color:var(--bone)}
+.vm-co-side img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:14px}
+.vm-co-side>:not(img){margin-inline:8px}
+.vm-co-side h2{display:flex;align-items:baseline;justify-content:space-between;font-size:20px;font-weight:400}
+.vm-co-side h2 small,.vm-co-side dt,.vm-co-side ul{font-size:13.5px;color:var(--bone-soft)}
+.vm-co-side dl{display:grid;gap:9px;padding-top:16px;border-top:1px solid var(--bone-line)}
+.vm-co-side dl div,.vm-co-side li,.vm-co-total{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.vm-co-side dd{font-size:14.5px}
+.vm-co-side dd small{margin-left:8px;font-size:12.5px;color:var(--bone-soft)}
+.vm-co-side ul{display:grid;gap:8px;max-height:220px;padding-top:16px;overflow-y:auto;border-top:1px solid var(--bone-line)}
+.vm-co-side li i{margin-left:8px;font-style:normal;font-size:11px;color:#E0A98F}
+.vm-co-total{padding-top:16px;border-top:1px solid var(--bone-line);font-size:13.5px;color:var(--bone-soft)}
+.vm-co-total strong{font-size:25px;font-weight:300;letter-spacing:-.03em;color:var(--bone)}
+.vm-co-side .lm-fine{color:var(--bone-soft)}
+.vm-co-empty{min-height:calc(100svh - 72px)}
+
+@media (max-width:959px){
+  .vm .lm-hero-door{width:min(78vw,400px)}
+  .vm-clips ul{display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-left:var(--gutter);padding-bottom:6px}
+  .vm-clips li{flex:0 0 min(58vw,260px);scroll-snap-align:start}
+  .vm-items-group{grid-template-columns:minmax(0,1fr)}
+  .vm-items-group ul{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}
+  /* 결제 페이지: 고른 일정을 먼저 보여 주고, 결제 버튼은 화면 아래에 붙여 둔다 */
+  .vm-co{grid-template-columns:minmax(0,1fr);padding-bottom:calc(128px + env(safe-area-inset-bottom))}
+  .vm-co-side{position:static;order:-1;grid-row:2}
+  .vm-co-side img{aspect-ratio:16/8}
+  .vm-co-bar{position:fixed;left:0;right:0;bottom:0;z-index:50;padding:12px var(--gutter) calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line-strong);background:var(--paper)}
+  .vm-co-bar .lm-btn{min-height:52px;padding:0 22px}
+}
+@media (max-width:767px){
+  .vm-outdoor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vm .lm-room{grid-template-columns:minmax(0,1fr)}
+  .vm .lm-room-photo{grid-row:auto;margin-bottom:10px}
+  .vm .lm-room>:not(.lm-room-photo){grid-column:1}
+  .vm-refund li{grid-template-columns:minmax(0,1fr) auto;font-size:14px}
+  .vm-refund em{grid-column:2;margin-top:-6px;font-size:13px}
+  .vm-quick{flex-wrap:nowrap;margin-inline:calc(var(--gutter)*-1);padding-inline:var(--gutter);overflow-x:auto}
+  .vm-quick>*{flex-shrink:0}
+}
+@media (max-width:400px){.vm-co-bar small{font-size:11.5px}.vm-co-bar b{font-size:17px}}
+@media (prefers-reduced-motion:reduce){.vm *{transition:none!important}}

@@ -16,7 +16,8 @@ const LINKS: { href: string; ko: string; en: string }[] = [
   { href: "#story", ko: "스토리", en: "STORY" },
 ];
 
-export default function Menu() {
+// 이름·문구·링크를 따로 주지 않으면 LIMEN 의 것을 쓴다
+export default function Menu({ name = BRAND.name, tagline = BRAND.tagline, links = LINKS }: { name?: string; tagline?: string; links?: typeof LINKS }) {
   const dialog = useRef<HTMLDialogElement>(null), overflow = useRef("");
   const open = () => {
     const el = dialog.current;
@@ -28,19 +29,19 @@ export default function Menu() {
   const close = () => dialog.current?.close();
   return <>
     <button type="button" className="lm-menu-open" aria-haspopup="dialog" aria-label="메뉴 열기" onClick={open}><i aria-hidden="true" /><span>메뉴</span></button>
-    <dialog ref={dialog} className="lm-menu" aria-label="LIMEN 메뉴" onClose={() => { document.body.style.overflow = overflow.current; }}>
+    <dialog ref={dialog} className="lm-menu" aria-label={`${name} 메뉴`} onClose={() => { document.body.style.overflow = overflow.current; }}>
       <div className="lm-menu-top">
-        <span className="lm-menu-brand">{BRAND.name}</span>
+        <span className="lm-menu-brand">{name}</span>
         <button type="button" className="lm-menu-close" onClick={close} aria-label="메뉴 닫기">닫기 ×</button>
       </div>
-      <nav aria-label="LIMEN 메뉴">
+      <nav aria-label={`${name} 메뉴`}>
         <ol>
-          {LINKS.map((link, i) => <li key={link.href} style={{ "--i": i } as CSSProperties}>
+          {links.map((link, i) => <li key={link.href} style={{ "--i": i } as CSSProperties}>
             <a href={link.href} onClick={close}><span>{String(i + 1).padStart(2, "0")}</span><b>{link.ko}</b><small>{link.en}</small></a>
           </li>)}
         </ol>
       </nav>
-      <p className="lm-menu-foot">{BRAND.tagline}</p>
+      <p className="lm-menu-foot">{tagline}</p>
     </dialog>
   </>;
 }

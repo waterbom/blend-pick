@@ -13,7 +13,9 @@ const photo = (name: string) => ({ src: `/hotel/limen/${name}.webp`, small: `/ho
 // 화면에 그려지는 크기에 맞는 사진만 내려받게 한다 — 작은 사진(520w)과 큰 사진(952w) 중 브라우저가 고른다.
 // sizes: 문 모양 틀이 화면에서 차지하는 너비
 export const DOOR_SIZES = "(max-width: 959px) 78vw, 30vw";
-export const srcSet = (p: { src: string; small: string }) => `${p.small} 520w, ${p.src} 952w`;
+// 다른 숙소의 사진은 실제 너비를 함께 넘긴다 (작은 사진이 따로 없으면 큰 사진 하나만).
+export type Photo = { src: string; small: string; width?: number; smallWidth?: number };
+export const srcSet = ({ src, small, width = 952, smallWidth = 520 }: Photo) => (src === small ? `${src} ${width}w` : `${small} ${smallWidth}w, ${src} ${width}w`);
 
 export const BRAND = {
   name: "LIMEN",
@@ -78,7 +80,7 @@ export const RATE_ROWS: { key: "weekday" | "friday" | "saturday" | "shoulder" | 
 
 export type Space = {
   key: string; label: string; title: string; body: string; points: string[];
-  photo: { src: string; small: string }; alt: string;
+  photo: Photo; alt: string;
 };
 // 공간 둘러보기 — 객실별 사진. 설명은 사진에서 확인되는 것만 적는다.
 export const SPACES_BY_ROOM: Record<RoomKey, Space[]> = {
@@ -220,9 +222,30 @@ export const KAKAO_MAP_URL = "https://map.kakao.com/?q=" + encodeURIComponent("�
 export type RoomRates = { open: boolean; guests: number; weekday: number | null; friday: number | null; saturday: number | null; shoulder: number | null; peak: number | null };
 export type StayConfig = {
   open: boolean; minLeadDays: number; maxNights: number; windowDays: number;
-  rooms: Record<RoomKey, RoomRates>;
+  rooms: Record<string, RoomRates>;
   checkInTime: string; checkOutTime: string; address: string; walkNote: string; parkingNote: string;
   mapUrl: string; notice: string; rules: string;
   autoSeasons: boolean; // 시즌 달력(준성수기·극성수기·공휴일 전날)을 자동으로 적용하는지
   payOnline: boolean; refundTerms: string;
+  saleStart?: string; saleEnd?: string; // 공구 판매 기간을 두는 숙소만
+};
+
+// 예약 화면(달력·둘러보기·결제 결과)이 숙소마다 다르게 쓰는 값. 서버에서 클라이언트로 넘기므로 단순한 값만 담는다.
+export type StaySite = {
+  key: string;         // 구매 이벤트·저장소 이름에 쓰는 짧은 이름
+  name: string;        // 결제창·예약 안내에 쓰는 숙소 이름
+  label: string;       // 휴대폰 하단 바에 쓰는 이름 · 지역
+  path: string;        // 페이지 주소. 결제 결과는 path/result
+  api: string;         // 손님용 예약 API
+  checkoutPath?: string; // 예약·결제를 따로 된 페이지에서 받는 숙소만. 없으면 예약 창(dialog)을 연다
+  codePrefix: string;  // 예약번호 머리글자
+  backLabel: string;   // 결제 결과 화면에서 페이지로 돌아가는 버튼
+  roomKeys: string[];
+  defaultRoom: string; // 처음에 골라 두는 객실
+  rooms: Record<string, { name: string; en: string }>;
+};
+export const LIMEN_SITE: StaySite = {
+  key: "limen", name: "LIMEN", label: "LIMEN · 연남동", path: LIMEN_PATH, api: "/api/limen", codePrefix: "LM", backLabel: "LIMEN으로 돌아가기",
+  roomKeys: ROOM_KEYS, defaultRoom: "two",
+  rooms: { one: { name: ROOMS.one.name, en: ROOMS.one.en }, two: { name: ROOMS.two.name, en: ROOMS.two.en } },
 };
