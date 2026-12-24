@@ -110,7 +110,7 @@ test('definitions cannot reuse the LIMEN tables, and names flow into terms and m
 });
 
 const link = ({ children, href, prefetch, ...props }) => React.createElement('a', { ...props, href }, children);
-const css = Object.fromEntries(['limen/fonts/pretendard.css', 'limen/limen.css', 'vieum/vieum.css'].map(name => [`@/components/${name}`, {}]));
+const css = Object.fromEntries(['limen/fonts/pretendard.css', 'vieum/vieum.css'].map(name => [`@/components/${name}`, {}]));
 const mocks = {
   'next/link': link, 'next/navigation': { useRouter: () => ({}), notFound() { throw Error('NOT_FOUND'); } }, '@tosspayments/tosspayments-sdk': {},
   '@/lib/analytics': { fbqTrack() {}, commerceParams() {}, trackPurchase() {} }, '@/lib/use-meta-event': { useMetaEvent() {} },
@@ -120,24 +120,26 @@ const query = (value = {}) => ({ searchParams: Promise.resolve(value) });
 const serverMock = { '@/lib/vieum-server': { vieumServer: { stayService: { readConfig: async () => { throw Error('no table yet'); } } }, vieumVisible: async () => true } };
 const BLANK = /\[[^\]]*[가-힣][^\]]*\]/, FOREIGN = /LIMEN|리멘|연남|홍대|\/hotel\/limen|GS25|LM-|undefined|NaN|\d원/;
 
-test('the page has the LIMEN structure with none of its brand copy, photos or location', async () => {
+test('the page has its own structure, with none of the LIMEN layout, copy, photos or location', async () => {
   const page = file => load(file, { ...mocks, ...serverMock }).default;
   const html = renderToStaticMarkup(await page('app/hotel/vieum/page.tsx')(query()));
   const checkout = renderToStaticMarkup(await page('app/hotel/vieum/checkout/page.tsx')(query({ in: '2027-05-01', out: '2027-05-02', guests: '2' })));
   const result = renderToStaticMarkup(await page('app/hotel/vieum/result/page.tsx')());
-  for (const id of ['outdoor', 'rooms', 'space', 'items', 'location', 'reserve', 'lookup', 'guide']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['top', 'house', 'yard', 'night', 'items', 'reserve', 'lookup', 'guide', 'location']) assert.ok(html.includes(`id="${id}"`), id);
   for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) assert.ok(html.includes(`id="${id}"`), `#${id} 로 가는 링크`);
-  assert.ok(html.includes(`${VIEUM.codePrefixes[0]}-XXXXXX`)); assert.match(html, /<td>문의<\/td>/); assert.match(html, /비치된 편의물품/);
+  assert.ok(html.includes(`${VIEUM.codePrefixes[0]}-XXXXXX`)); assert.match(html, /<dd>문의<\/dd>/); assert.match(html, /비치된 편의물품/);
+  // 리멘의 화면 구성과 움직임을 가져오지 않는다 (문 모양 틀, 문을 지나는 장면, 인트로, 붙어 있는 둘러보기)
+  assert.doesNotMatch(html, /lm-(?:door|passage|intro|tour|hero|header|closing|rooms|mobilebar)|class="lm[ "]/);
   for (const text of [html, checkout, result]) assert.doesNotMatch(text, FOREIGN);
   // 화면에 쓰는 사진·영상은 모두 실제로 있고, 이 숙소의 것이다
   const files = new Set([...`${html}${checkout}`.matchAll(/\/hotel\/[a-z]+\/[\w-]+\.(?:webp|mp4)/g)].map(m => m[0]));
-  assert.ok(files.size > 40); for (const file of files) { assert.match(file, /^\/hotel\/vieum\//); assert.ok(fs.existsSync(path.join(root, 'public', file)), file); }
+  assert.ok(files.size > 35); for (const file of files) { assert.match(file, /^\/hotel\/vieum\//); assert.ok(fs.existsSync(path.join(root, 'public', file)), file); }
   if (VIEUM.published) assert.doesNotMatch(html, BLANK, '공개하려면 빈칸을 모두 채워야 한다');
   else { assert.match(html, /준비 중인 화면입니다/); assert.match(html, /\[판매 시작일\]/); }
 });
 
 test('photo sizes match the files, every file is used, and none carries camera or location data', () => {
-  const dir = path.join(root, 'public/hotel/vieum'), { PHOTO_SIZES, CLIPS, ITEMS } = load('components/vieum/content.ts');
+  const dir = path.join(root, 'public/hotel/vieum'), { PHOTO_SIZES, HOUSE, YARD, NIGHT, ITEMS } = load('components/vieum/content.ts'), CLIPS = [...HOUSE.items.map(item => item.clip), YARD.clip, NIGHT.clip].filter(Boolean);
   // WebP 의 크기와 들어 있는 묶음(chunk) 이름을 읽는다
   const webp = file => {
     const b = fs.readFileSync(path.join(dir, file)), chunks = [];
@@ -159,6 +161,16 @@ test('photo sizes match the files, every file is used, and none carries camera o
     else assert.doesNotMatch(fs.readFileSync(path.join(dir, file)).toString('latin1'), /com\.apple|\xa9xyz|location|creation|iPhone|Galaxy/i, file);
     assert.ok(fs.statSync(path.join(dir, file)).size < 700000, `${file} 이 너무 크다`);
   }
+});
+
+test('styles stay inside the page, and the heading font has every letter it needs', () => {
+  const css = fs.readFileSync(path.join(root, 'components/vieum/vieum.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), { SERIF_TEXT } = load('components/vieum/content.ts');
+  const flat = css.replace(/@(?:font-face|keyframes [\w-]+)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '').replace(/@media[^{]*\{((?:[^{}]|\{[^{}]*\})*)\}/g, '$1');
+  for (const [, selectors] of flat.matchAll(/([^{}]+)\{[^{}]*\}/g)) for (const selector of selectors.trim().split(/,(?![^(]*\))/)) assert.match(selector.trim(), /^(?:\.vu|\[data-in)/, selector);
+  assert.doesNotMatch(flat.replace(/@media \(hover:hover\)/g, ''), /limen/);
+  for (const page of ['page.tsx', 'checkout/page.tsx', 'result/page.tsx']) assert.doesNotMatch(fs.readFileSync(path.join(root, 'app/hotel/vieum', page), 'utf8'), /limen\.css/);
+  const glyphs = new Set(fs.readFileSync(path.join(root, 'components/vieum/fonts/glyphs.txt'), 'utf8'));
+  assert.deepEqual([...new Set(SERIF_TEXT)].filter(letter => !glyphs.has(letter)), [], 'components/vieum/fonts/README.md 를 보고 글꼴을 다시 만든다');
 });
 
 test('dates carried in the address are accepted only when they are a real stay', () => {

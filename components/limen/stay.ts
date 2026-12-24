@@ -7,8 +7,6 @@ export const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
 export const weekdayOf = (day: string) => new Date(day + "T00:00:00Z").getUTCDay();
 export const shortDate = (day: string) => `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))} (${WEEK[weekdayOf(day)]})`;
-// 최대 인원 — 아직 정해지지 않은 숙소(0)는 빈칸으로 보인다
-export const people = (n: number) => (n > 0 ? `${n}인` : "[인원]");
 export const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
 // requested: 신청 접수(결제 없음) · pending: 결제 대기 · confirming: 결제 승인 확인 중 · confirmed: 확정

@@ -237,7 +237,6 @@ export type StaySite = {
   label: string;       // 휴대폰 하단 바에 쓰는 이름 · 지역
   path: string;        // 페이지 주소. 결제 결과는 path/result
   api: string;         // 손님용 예약 API
-  checkoutPath?: string; // 예약·결제를 따로 된 페이지에서 받는 숙소만. 없으면 예약 창(dialog)을 연다
   codePrefix: string;  // 예약번호 머리글자
   backLabel: string;   // 결제 결과 화면에서 페이지로 돌아가는 버튼
   roomKeys: string[];

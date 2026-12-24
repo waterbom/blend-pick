@@ -3,11 +3,10 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import {
   AMENITIES, BRAND, CLOSING, CLOSING_PHOTO, DOOR_SIZES, HOSTING, KAKAO_MAP_URL, KAKAO_URL, NAVER_MAP_URL, NEIGHBORHOOD, PASSAGE, PASSAGE_PHOTO,
-  RATE_ROWS, ROOMS, ROOM_KEYS, STAY_FACILITIES, STAY_HOUSE_RULES, STAY_SNAPSHOT_PHOTOS, STAY_STANDARD_HOURS, STORY, STORY_PHOTO, TRANSIT, VALUES, srcSet, type Photo, type StayConfig,
+  RATE_ROWS, ROOMS, ROOM_KEYS, STAY_FACILITIES, STAY_HOUSE_RULES, STAY_SNAPSHOT_PHOTOS, STAY_STANDARD_HOURS, STORY, STORY_PHOTO, TRANSIT, VALUES, srcSet, type StayConfig,
 } from "@/components/limen/content";
 import { QuickBar, RoomCta } from "@/components/limen/Booking";
 import Menu from "@/components/limen/Menu";
-import { people } from "@/components/limen/stay";
 import { SEASON_GUIDE } from "@/lib/limen-policy.cjs";
 
 // LIMEN 페이지의 서버 렌더 섹션들 — 움직임은 Motion.tsx 가 data-* 속성을 보고 붙인다.
@@ -91,11 +90,11 @@ export function Hero() {
 }
 
 // 스크롤만큼 단어가 진해지는 문장
-export function Words({ text, className }: { text: string; className: string }) {
+function Words({ text, className }: { text: string; className: string }) {
   return <p className={className} data-words aria-label={text}>{text.split(" ").map((w, i) => <span key={i} aria-hidden="true">{w} </span>)}</p>;
 }
 
-export function Label({ no, children }: { no: string; children: ReactNode }) {
+function Label({ no, children }: { no: string; children: ReactNode }) {
   return <p className="lm-label" data-reveal><b>{no}</b><span>{children}</span></p>;
 }
 
@@ -186,15 +185,13 @@ export function Values() {
 
 // 02 — 객실과 요금. 금액·인원은 관리자 설정(config.rooms)을 그대로 보여 준다.
 // 준성수기·극성수기 기간은 서버가 요금을 계산할 때 쓰는 시즌 달력(lib/limen-policy.cjs)의 안내문을 그대로 쓴다.
-// 객실을 따로 주지 않으면 LIMEN 의 객실을 쓴다.
-type RoomCard = { name: string; en: string; summary: string; photo: Photo; alt: string };
-export function Rooms({ config, rooms = ROOMS, roomKeys = ROOM_KEYS }: { config: StayConfig; rooms?: Record<string, RoomCard>; roomKeys?: string[] }) {
-  const fromPrice = (key: string) => {
+export function Rooms({ config }: { config: StayConfig }) {
+  const fromPrice = (key: "one" | "two") => {
     const prices = RATE_ROWS.map(row => config.rooms[key][row.key]).filter((v): v is number => typeof v === "number");
     return prices.length ? Math.min(...prices) : null;
   };
   // 연박은 1박 요금의 합 — 가장 낮은 요금과 가장 높은 요금으로 범위를 보여 준다
-  const range = (key: string, nights: number) => {
+  const range = (key: "one" | "two", nights: number) => {
     const prices = RATE_ROWS.map(row => config.rooms[key][row.key]).filter((v): v is number => typeof v === "number");
     if (prices.length !== RATE_ROWS.length) return "문의";
     return `${(Math.min(...prices) * nights).toLocaleString("ko-KR")}–${won(Math.max(...prices) * nights)}`;
@@ -206,15 +203,15 @@ export function Rooms({ config, rooms = ROOMS, roomKeys = ROOM_KEYS }: { config:
         <h2 className="lm-h2" id="lm-rooms-title" data-reveal>객실과 요금</h2>
       </div>
       <div className="lm-room-grid">
-        {roomKeys.map((key, i) => {
-          const room = rooms[key], rates = config.rooms[key], from = fromPrice(key);
+        {ROOM_KEYS.map((key, i) => {
+          const room = ROOMS[key], rates = config.rooms[key], from = fromPrice(key);
           return <article className="lm-room" key={key} data-reveal style={delay(i)}>
             <figure className="lm-door lm-room-photo" data-reveal="door"><img src={room.photo.src} srcSet={srcSet(room.photo)} sizes="(max-width: 640px) 60vw, 22vw" alt={room.alt} width={952} height={1269} loading="lazy" decoding="async" /></figure>
             <p className="lm-room-en">{room.en}</p>
-            <h3>{room.name}<small>{people(rates.guests)}</small></h3>
+            <h3>{room.name}<small>{rates.guests}인</small></h3>
             <p className="lm-room-summary">{room.summary}</p>
             <dl>
-              <div><dt>기준 / 최대</dt><dd>{people(rates.guests)} / {people(rates.guests)}</dd></div>
+              <div><dt>기준 / 최대</dt><dd>{rates.guests}인 / {rates.guests}인</dd></div>
               <div><dt>인원 추가</dt><dd>불가</dd></div>
               <div><dt>1박</dt><dd>{from !== null ? <><b>{won(from)}</b>부터</> : "문의"}</dd></div>
             </dl>
@@ -225,18 +222,18 @@ export function Rooms({ config, rooms = ROOMS, roomKeys = ROOM_KEYS }: { config:
       <div className="lm-rates" data-reveal>
         <div className="lm-rates-head"><h3>객실 요금 안내</h3><span>ROOM RATE INFORMATION · 1박</span></div>
         <table>
-          <thead><tr><th scope="col">구분</th>{roomKeys.map(key => <th scope="col" key={key}>{rooms[key].name} · {people(config.rooms[key].guests)}</th>)}</tr></thead>
+          <thead><tr><th scope="col">구분</th>{ROOM_KEYS.map(key => <th scope="col" key={key}>{ROOMS[key].name} · {config.rooms[key].guests}인</th>)}</tr></thead>
           <tbody>
             {RATE_ROWS.map(row => <tr key={row.key}>
               <th scope="row">{row.label}{row.note && <small>{(row.key === "shoulder" || row.key === "peak") && !config.autoSeasons ? "달력에 표시" : row.note}</small>}</th>
-              {roomKeys.map(key => { const price = config.rooms[key][row.key]; return <td key={key}>{typeof price === "number" ? won(price) : "문의"}</td>; })}
+              {ROOM_KEYS.map(key => { const price = config.rooms[key][row.key]; return <td key={key}>{typeof price === "number" ? won(price) : "문의"}</td>; })}
             </tr>)}
           </tbody>
         </table>
         <div className="lm-rates-long">
           <h4>연박</h4>
           <dl>
-            {[5, 7].map(nights => <div key={nights}><dt>{nights}박</dt>{roomKeys.map(key => <dd key={key}><small>{rooms[key].name}</small>{range(key, nights)}</dd>)}</div>)}
+            {[5, 7].map(nights => <div key={nights}><dt>{nights}박</dt>{ROOM_KEYS.map(key => <dd key={key}><small>{ROOMS[key].name}</small>{range(key, nights)}</dd>)}</div>)}
           </dl>
         </div>
         <ul className="lm-rates-notes">
@@ -367,26 +364,22 @@ export function Location({ config }: { config: StayConfig }) {
 }
 
 // 06 — 이용 안내. pay: 카드 결제를 받는 상태인지 (요금·환불 규정·결제 키가 모두 준비됨)
-// stay: 숙소마다 다른 안내. 따로 주지 않으면 LIMEN 의 안내를 쓴다. hours 가 없으면 정해지지 않은 입퇴실 시간을 지어내지 않는다.
-type GuideStay = { name: string; hosting: string; hours: { checkIn: string; checkOut: string } | null; houseRules: string[]; rooms: Record<string, { name: string }>; roomKeys: string[] };
-const LIMEN_GUIDE: GuideStay = { name: "LIMEN", hosting: HOSTING, hours: STAY_STANDARD_HOURS, houseRules: STAY_HOUSE_RULES, rooms: ROOMS, roomKeys: ROOM_KEYS };
-export function Guide({ config, pay = false, stay = LIMEN_GUIDE }: { config: StayConfig; pay?: boolean; stay?: GuideStay }) {
+export function Guide({ config, pay = false }: { config: StayConfig; pay?: boolean }) {
   const rules = config.rules.split("\n").map(line => line.trim()).filter(Boolean);
   const items: { q: string; a: ReactNode }[] = [
     { q: "예약은 어떻게 진행되나요?", a: pay
       ? <>객실과 날짜를 고르고 예약자 정보를 적은 뒤 카드로 결제하면 바로 예약이 확정됩니다. 결제는 블랜드픽과 같은 토스페이먼츠 결제창에서 진행되고, 확정 문자를 보내드립니다. 요금이 아직 정해지지 않은 날짜는 결제 없이 신청만 받고 일정 확인 후 안내드립니다.</>
       : <>객실과 날짜를 고르고 예약을 신청하면, 일정을 확인한 뒤 확정 여부와 결제 방법을 문자로 안내드립니다. 신청 단계에서는 결제하지 않습니다.</> },
-    { q: "몇 명까지 머물 수 있나요?", a: <>{stay.roomKeys.map((key, i) => <span key={key}>{i > 0 && ", "}{stay.rooms[key].name}은 <b>{people(config.rooms[key].guests)}</b></span>)}까지 머물 수 있습니다. 기준 인원이 곧 최대 인원이며, 인원 추가는 받지 않습니다.</> },
+    { q: "몇 명까지 머물 수 있나요?", a: <>{ROOM_KEYS.map((key, i) => <span key={key}>{i > 0 && ", "}{ROOMS[key].name}은 <b>{config.rooms[key].guests}인</b></span>)}까지 머물 수 있습니다. 기준 인원이 곧 최대 인원이며, 인원 추가는 받지 않습니다.</> },
     { q: "체크인·체크아웃은 몇 시인가요?", a: config.checkInTime || config.checkOutTime
       ? <>체크인 <b>{config.checkInTime || "별도 안내"}</b> · 체크아웃 <b>{config.checkOutTime || "별도 안내"}</b> 입니다.</>
-      : stay.hours ? <>숙소 공식 안내 기준으로 체크인은 <b>{stay.hours.checkIn} 이후</b>, 체크아웃은 <b>{stay.hours.checkOut}까지</b>입니다. 예약에 적용되는 시간과 입실 방법은 예약 안내를 확인해 주세요.</>
-      : <>체크인·체크아웃 시간은 예약 확정 시 안내드립니다.</> },
+      : <>숙소 공식 안내 기준으로 체크인은 <b>{STAY_STANDARD_HOURS.checkIn} 이후</b>, 체크아웃은 <b>{STAY_STANDARD_HOURS.checkOut}까지</b>입니다. 예약에 적용되는 시간과 입실 방법은 예약 안내를 확인해 주세요.</> },
     pay
       ? { q: "예약을 취소하고 싶어요.", a: <><a href="#lookup">예약 조회</a>에서 취소를 요청해 주세요. 결제할 때 동의하신 취소·환불 규정에 따라 환불 금액을 확인한 뒤 처리해 드립니다.</> }
       : { q: "신청을 취소하고 싶어요.", a: <>확정 전 신청은 <a href="#lookup">예약 조회</a>에서 바로 취소할 수 있습니다. 이미 확정된 예약은 조회 화면에서 취소 요청을 남기면 확인 후 연락드립니다.</> },
     ...(pay && config.refundTerms ? [{ q: "취소·환불 규정이 궁금해요.", a: <p className="lm-pre">{config.refundTerms}</p> }] : []),
-    { q: "머무는 동안 지켜 주세요", a: <ul className="lm-rules">{(rules.length ? rules : stay.houseRules).map(rule => <li key={rule}>{rule}</li>)}</ul> },
-    { q: "머무는 동안 도움이 필요하면요?", a: <>{stay.hosting} 블랜드픽 <a href={KAKAO_URL} target="_blank" rel="noopener noreferrer">카카오 상담</a>으로 {stay.name} 문의라고 말씀해 주시면 빠르게 도와드립니다.</> },
+    { q: "머무는 동안 지켜 주세요", a: <ul className="lm-rules">{(rules.length ? rules : STAY_HOUSE_RULES).map(rule => <li key={rule}>{rule}</li>)}</ul> },
+    { q: "머무는 동안 도움이 필요하면요?", a: <>{HOSTING} 블랜드픽 <a href={KAKAO_URL} target="_blank" rel="noopener noreferrer">카카오 상담</a>으로 LIMEN 문의라고 말씀해 주시면 빠르게 도와드립니다.</> },
   ];
   return <section className="lm-section lm-guide" id="guide" aria-labelledby="lm-guide-title">
     <div className="lm-wrap lm-guide-grid">

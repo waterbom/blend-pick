@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { commerceParams, fbqTrack } from "@/lib/analytics";
 import { openStayPayment, stayPaymentError } from "@/components/limen/payment";
 import { useMetaEvent } from "@/lib/use-meta-event";
-import { LIMEN_SITE, RATE_ROWS, type StayConfig, type StaySite } from "@/components/limen/content";
-import { DAY, SEASON, STATUS, WEEK, addDays, people, shortDate, stayApi as api, weekdayOf, won, type RoomCalendar, type RoomKey, type StayBooking, type StayOrder } from "@/components/limen/stay";
+import { LIMEN_SITE, RATE_ROWS, ROOMS as LIMEN_ROOMS, ROOM_KEYS, type StayConfig, type StaySite } from "@/components/limen/content";
+import { DAY, SEASON, STATUS, WEEK, addDays, shortDate, stayApi as api, weekdayOf, won, type RoomCalendar, type RoomKey, type StayBooking, type StayOrder } from "@/components/limen/stay";
 
 // LIMEN 달력 예약 — 객실 선택 → 날짜 → 인원 → 예약자 정보 → (카드 결제 또는 예약 신청) → 완료.
 // 히어로의 빠른 예약 바, 객실 카드의 버튼, 본문 달력, 모바일 하단 바가 같은 선택 상태를 함께 쓴다 (StayProvider).
@@ -14,6 +14,7 @@ import { DAY, SEASON, STATUS, WEEK, addDays, people, shortDate, stayApi as api, 
 // 요금이 모두 정해진 일정이고 카드 결제가 켜져 있으면 블랜드픽과 같은 토스 결제창으로 바로 결제·확정한다.
 // 그렇지 않은 일정은 결제 없이 신청만 받고 운영자가 확정한다. 어느 쪽인지는 서버가 정한다 (calendar.pay).
 
+const ROOMS: Record<RoomKey, (typeof LIMEN_ROOMS)["one"]> = LIMEN_ROOMS;
 // 달력 칸용 짧은 요금 — 200,000 → 20만, 185,000 → 18.5만
 const manwon = (n: number) => `${(Math.round(n / 1000) / 10).toLocaleString("ko-KR")}만`;
 const Arrow = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>;
@@ -38,9 +39,7 @@ type Stay = {
   priceOf: (day: string) => number | null; seasonOf: (day: string) => "shoulder" | "peak" | undefined;
   quote: Quote | null;
   fromPrice: (room?: RoomKey) => number | null; // 요금표에서 가장 낮은 1박 요금 (객실을 주지 않으면 전체)
-  jump: { month: string } | null; // 달력이 펼쳐 보여 줄 달 (빠른 날짜 고르기·주소에 담겨 온 일정)
   dialogOpen: boolean; setDialogOpen: (open: boolean) => void;
-  startReserve: () => void; // 고른 일정으로 예약 창(또는 예약·결제 페이지)을 연다
   pay: boolean;      // 카드 결제를 받는 상태
   payNow: boolean;   // 지금 고른 일정을 카드로 바로 결제할 수 있음 (요금이 모두 정해짐)
   clientKey: string;
@@ -60,7 +59,6 @@ export function StayProvider({ site = LIMEN_SITE, initialStay, initialConfig, in
   const [loadError, setLoadError] = useState("");
   const [room, setRoomKey] = useState<RoomKey>(site.defaultRoom);
   const [checkIn, setIn] = useState(initialStay?.checkIn ?? ""), [checkOut, setOut] = useState(initialStay?.checkOut ?? ""), [guestCount, setGuestCount] = useState(initialStay?.guests ?? 2), [hint, setHint] = useState("");
-  const [jump, setJump] = useState<{ month: string } | null>(initialStay?.checkIn ? { month: initialStay.checkIn.slice(0, 7) } : null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const serial = useRef(0), picked = useRef({ room: site.defaultRoom, checkIn: initialStay?.checkIn ?? "", checkOut: initialStay?.checkOut ?? "" });
   // 가장 마지막에 보낸 요청의 응답만 화면에 반영한다 (serial)
@@ -128,8 +126,8 @@ export function StayProvider({ site = LIMEN_SITE, initialStay, initialConfig, in
     if (checkIn && !checkOut && day > checkIn) setHint("사이에 마감된 날짜가 있어 체크인을 다시 잡았어요. 체크아웃을 골라 주세요.");
     setIn(day); setOut("");
   }, [checkIn, checkOut, canCheckout, selectable, config.maxNights]);
-  // 빠른 날짜 고르기 — 입실일과 퇴실일을 한 번에 정한다 (부르는 쪽에서 예약 가능한 일정인지 확인한다)
-  const pick = useCallback((from: string, to: string) => { setHint(""); setIn(from); setOut(to); setJump({ month: from.slice(0, 7) }); }, []);
+  // 입실일과 퇴실일을 한 번에 정한다 (부르는 쪽에서 예약 가능한 일정인지 확인한다)
+  const pick = useCallback((from: string, to: string) => { setHint(""); setIn(from); setOut(to); }, []);
   const reset = useCallback(() => { setIn(""); setOut(""); setHint(""); }, []);
   const setGuests = useCallback((n: number) => setGuestCount(Math.max(1, Math.min(maxGuests, n))), [maxGuests]);
   // 객실마다 달력이 다르므로 객실을 바꾸면 고른 날짜를 비운다
@@ -148,17 +146,11 @@ export function StayProvider({ site = LIMEN_SITE, initialStay, initialConfig, in
     return prices.length ? Math.min(...prices) : null;
   }, [config.rooms, site.roomKeys]);
 
-  const router = useRouter();
-  const startReserve = () => {
-    if (!site.checkoutPath) { setDialogOpen(true); return; }
-    router.push(`${site.checkoutPath}?${new URLSearchParams({ in: checkIn, out: checkOut, guests: String(guests) })}`);
-  };
-
   const pay = (calendar ? calendar.pay : initialPay) && !!clientKey;
   const payNow = pay && !!calendar && typeof quote?.total === "number";
   const value: Stay = {
     site, calendar, config, loadError, refresh, termsRevision, room, setRoom, roomOpen, maxGuests, checkIn, checkOut, guests, nights, hint, setGuests, choose, pick, reset,
-    selectable, canCheckout, priceOf, seasonOf, quote, fromPrice, jump, dialogOpen, setDialogOpen, startReserve, pay, payNow, clientKey,
+    selectable, canCheckout, priceOf, seasonOf, quote, fromPrice, dialogOpen, setDialogOpen, pay, payNow, clientKey,
   };
   return <StayContext.Provider value={value}>{children}</StayContext.Provider>;
 }
@@ -167,10 +159,10 @@ const goReserve = () => document.getElementById("reserve")?.scrollIntoView({ beh
 
 // 히어로 안의 빠른 예약 바
 export function QuickBar() {
-  const { site, room, checkIn, checkOut, nights, fromPrice, config, payNow } = useStay();
+  const { room, checkIn, checkOut, nights, fromPrice, config, payNow } = useStay();
   const from = fromPrice(room);
   return <button type="button" className="lm-quick" onClick={goReserve} aria-label="예약 달력으로 이동">
-    <span><small>객실</small><b key={room} className="lm-flip">{site.rooms[room].name} · {people(config.rooms[room].guests)}</b></span>
+    <span><small>객실</small><b key={room} className="lm-flip">{ROOMS[room].name} · {config.rooms[room].guests}인</b></span>
     <span><small>체크인</small><b key={checkIn} className="lm-flip">{checkIn ? shortDate(checkIn) : "날짜 선택"}</b></span>
     <span><small>체크아웃</small><b key={checkOut} className="lm-flip">{checkOut ? shortDate(checkOut) : "날짜 선택"}</b></span>
     <strong>{nights ? `${nights}박 ${payNow ? "예약" : "신청"}` : config.open ? "날짜 보기" : "달력 보기"}<Arrow /></strong>
@@ -180,10 +172,10 @@ export function QuickBar() {
 
 // 객실 카드의 버튼 — 그 객실을 고른 채로 달력으로 내려간다
 export function RoomCta({ room }: { room: RoomKey }) {
-  const { site, setRoom, config } = useStay();
+  const { setRoom, config } = useStay();
   const open = config.open && config.rooms[room].open;
   return <button type="button" className="lm-room-cta" disabled={!open} onClick={() => { setRoom(room); goReserve(); }}>
-    {open ? <>{site.rooms[room].name} 날짜 보기<Arrow /></> : "예약 준비 중"}
+    {open ? <>{ROOMS[room].name} 날짜 보기<Arrow /></> : "예약 준비 중"}
   </button>;
 }
 
@@ -209,14 +201,13 @@ function Tween({ value }: { value: number }) {
 
 // 객실 고르기 — 고른 객실의 달력과 요금으로 바뀐다
 function RoomSwitch() {
-  const { site, room, setRoom, config, fromPrice } = useStay();
-  if (site.roomKeys.length < 2) return null; // 객실이 하나뿐이면 고를 것이 없다
+  const { room, setRoom, config, fromPrice } = useStay();
   return <div className="lm-roomswitch" role="radiogroup" aria-label="객실 선택">
-    {site.roomKeys.map(key => {
+    {ROOM_KEYS.map(key => {
       const rates = config.rooms[key], open = config.open && rates.open, from = fromPrice(key);
       return <button key={key} type="button" role="radio" aria-checked={room === key} disabled={!open} onClick={() => setRoom(key)}>
-        <span>{site.rooms[key].en}</span>
-        <b>{site.rooms[key].name}<small>{people(rates.guests)}</small></b>
+        <span>{ROOMS[key].en}</span>
+        <b>{ROOMS[key].name}<small>{rates.guests}인</small></b>
         <em>{!open ? "예약 준비 중" : from !== null ? `1박 ${won(from)}부터` : "요금 문의"}</em>
       </button>;
     })}
@@ -256,7 +247,7 @@ function Month({ ym, hover, onHover }: { ym: string; hover: string; onHover: (da
 }
 
 function CalendarCard() {
-  const { site, calendar, config, room, roomOpen, loadError, refresh, checkIn, checkOut, nights, hint, reset, jump } = useStay();
+  const { calendar, config, room, roomOpen, loadError, refresh, checkIn, checkOut, nights, hint, reset } = useStay();
   const [index, setIndex] = useState(0), [direction, setDirection] = useState(1), [hover, setHover] = useState("");
   const months = useMemo(() => {
     if (!calendar) return [] as string[];
@@ -268,22 +259,16 @@ function CalendarCard() {
     }
     return list;
   }, [calendar]);
-  // 날짜가 달력 밖에서 정해지면 그 달을 펼친다
-  const [jumped, setJumped] = useState<typeof jump>(null);
-  if (jump !== jumped && months.length) {
-    setJumped(jump);
-    if (jump && months.includes(jump.month)) setIndex(months.indexOf(jump.month));
-  }
   const move = (delta: number) => { setDirection(delta); setIndex(i => Math.max(0, Math.min(months.length - 1, i + delta))); };
   const touch = useRef<{ x: number; y: number } | null>(null);
   const hasSeason = !!calendar && Object.keys(calendar.rooms[room].seasons).length > 0;
   const status = !calendar ? (loadError || "달력을 불러오는 중이에요…")
     : !config.open ? "지금은 예약을 받지 않고 있어요."
-    : !roomOpen ? `지금은 ${site.rooms[room].name} 예약을 받지 않고 있어요.`
+    : !roomOpen ? `지금은 ${ROOMS[room].name} 예약을 받지 않고 있어요.`
     : hint ? hint
-    : nights ? `${site.rooms[room].name} · ${nights}박 ${nights + 1}일 · ${shortDate(checkIn)} → ${shortDate(checkOut)}`
+    : nights ? `${ROOMS[room].name} · ${nights}박 ${nights + 1}일 · ${shortDate(checkIn)} → ${shortDate(checkOut)}`
     : checkIn ? `${shortDate(checkIn)} 체크인 · 이제 체크아웃 날짜를 골라 주세요`
-    : `${site.rooms[room].name} · 체크인 날짜를 먼저 골라 주세요`;
+    : `${ROOMS[room].name} · 체크인 날짜를 먼저 골라 주세요`;
   return <div className="lm-cal" data-picking={(!!checkIn && !checkOut) || undefined}>
     <div className="lm-cal-top">
       <p className="lm-cal-status" role="status" aria-live="polite" data-tone={hint ? "warn" : nights ? "done" : undefined}><i aria-hidden="true" />{status}{loadError && !calendar && <button type="button" onClick={() => void refresh()}>다시 불러오기</button>}</p>
@@ -316,14 +301,14 @@ function CalendarCard() {
 }
 
 function Summary() {
-  const { site, calendar, config, room, roomOpen, maxGuests, checkIn, checkOut, guests, setGuests, nights, quote, fromPrice, seasonOf, startReserve, pay, payNow } = useStay();
+  const { calendar, config, room, roomOpen, maxGuests, checkIn, checkOut, guests, setGuests, nights, quote, fromPrice, seasonOf, setDialogOpen, pay, payNow } = useStay();
   const ready = !!nights && !!calendar && roomOpen;
   const from = fromPrice(room);
   // 요금이 빠진 날짜가 섞이면 카드 결제 대신 신청으로 받는다
   const asRequest = !pay || (!!nights && !payNow);
   return <aside className="lm-summary" aria-label="예약 요약">
     <div className="lm-summary-head">
-      <span>YOUR STAY · {site.rooms[room].en}</span>
+      <span>YOUR STAY · {ROOMS[room].en}</span>
       {from !== null ? <strong>{won(from)}<small> 부터 / 1박</small></strong> : <strong className="lm-summary-soft">요금은 일정 확인 후 안내</strong>}
     </div>
     <div className="lm-dates">
@@ -332,7 +317,7 @@ function Summary() {
       <div data-on={!!checkOut || undefined}><small>체크아웃{config.checkOutTime && <i>{config.checkOutTime}</i>}</small><b key={checkOut} className="lm-flip">{checkOut ? shortDate(checkOut) : "날짜 선택"}</b></div>
     </div>
     <div className="lm-stepper">
-      <span>인원<small>{site.rooms[room].name} 최대 {people(maxGuests)} · 추가 불가</small></span>
+      <span>인원<small>{ROOMS[room].name} 최대 {maxGuests}인 · 추가 불가</small></span>
       <div>
         <button type="button" aria-label="인원 줄이기" disabled={guests <= 1} onClick={() => setGuests(guests - 1)}>−</button>
         <output aria-live="polite" key={guests} className="lm-flip">{guests}</output>
@@ -346,7 +331,7 @@ function Summary() {
         <p><span>{payNow ? "결제 금액" : "예상 숙박요금"} · {nights}박</span><strong><Tween value={quote.total} /></strong></p>
       </> : <p className="lm-price-note">{nights}박 일정의 요금은 예약 확인 연락 때 함께 안내드려요.</p>}
     </div>}
-    <button type="button" className="lm-btn lm-btn-light lm-btn-block" disabled={!ready} onClick={startReserve}>
+    <button type="button" className="lm-btn lm-btn-light lm-btn-block" disabled={!ready} onClick={() => setDialogOpen(true)}>
       {!calendar ? "달력 확인 중…" : !roomOpen ? "예약 준비 중" : nights ? (payNow ? "예약·결제하기" : "예약 신청하기") : checkIn ? "체크아웃 날짜를 골라 주세요" : "날짜를 먼저 골라 주세요"}
     </button>
     {asRequest
@@ -465,18 +450,18 @@ function RequestDialog() {
       requestId.current ||= crypto.randomUUID();
       const guest = { requestId: requestId.current, room, checkIn, checkOut, guests, guestName: name, guestPhone: digits, memo, agreed: agree };
       if (!payNow || typeof quote?.total !== "number") {
-        const booking = await api({ action: "request", ...guest }, site.api);
+        const booking = await api({ action: "request", ...guest });
         setDone(booking);
-        fbqTrack("Lead", { content_name: `${site.name} 예약 신청`, content_ids: [`hotel-${site.key}`], value: booking.estimate?.total ?? 0, currency: "KRW" });
+        fbqTrack("Lead", { content_name: "LIMEN 예약 신청", content_ids: ["hotel-limen"], value: booking.estimate?.total ?? 0, currency: "KRW" });
         await refresh();
         return;
       }
       // 1) 서버가 금액·규정을 다시 확인하고 날짜를 15분 동안 잡는다
-      const order = await api<StayOrder>({ action: "reserve", ...guest, agreedTerms: true, amount: quote.total, termsKey: acceptedTermsKey }, site.api);
+      const order = await api<StayOrder>({ action: "reserve", ...guest, agreedTerms: true, amount: quote.total, termsKey: acceptedTermsKey });
       orderId = order.orderId;
-      if (!order.payable || typeof order.amount !== "number") { router.push(`${site.path}/result?orderId=${encodeURIComponent(order.orderId)}`); return; }
-      try { sessionStorage.setItem(`${site.key}-last-order`, order.orderId); } catch { /* 저장소를 못 써도 결제는 진행된다 */ }
-      fbqTrack("InitiateCheckout", commerceParams([{ id: `hotel-${site.key}`, quantity: 1, price: order.amount }]));
+      if (!order.payable || typeof order.amount !== "number") { router.push(`/hotel/limen/result?orderId=${encodeURIComponent(order.orderId)}`); return; }
+      try { sessionStorage.setItem("limen-last-order", order.orderId); } catch { /* 저장소를 못 써도 결제는 진행된다 */ }
+      fbqTrack("InitiateCheckout", commerceParams([{ id: "hotel-limen", quantity: 1, price: order.amount }]));
       // 2) 결제창이 가려지지 않게 예약 창을 닫고, 블랜드픽과 같은 토스 결제창을 연다
       setDialogOpen(false); setPaying(true);
       await openStayPayment({ site, clientKey, orderId: order.orderId, amount: order.amount, room, checkIn, checkOut, name, phone: digits });
@@ -485,7 +470,7 @@ function RequestDialog() {
       requestId.current = "";
       if (orderId) {
         // 결제창을 닫았거나 열지 못함 — 승인된 결제가 없으므로 잡아 둔 날짜를 바로 돌려준다
-        await api<StayOrder>({ action: "abandon", orderId }, site.api).catch(() => {});
+        await api<StayOrder>({ action: "abandon", orderId }).catch(() => {});
         setError(stayPaymentError(err));
         setDialogOpen(true);
       } else setError((err as Error).message);
@@ -520,7 +505,7 @@ function RequestDialog() {
           <p className="lm-label"><b>—</b><span>{payNow ? "RESERVE · 예약·결제" : "RESERVE · 예약 신청"}</span></p>
           <h3 id="lm-dialog-title">누가 머무시나요?</h3>
           <div className="lm-sheet-stay">
-            <span>{site.rooms[room].name} · {checkIn && shortDate(checkIn)} → {checkOut && shortDate(checkOut)}</span><span>{nights}박 · {guests}명</span>
+            <span>{ROOMS[room].name} · {checkIn && shortDate(checkIn)} → {checkOut && shortDate(checkOut)}</span><span>{nights}박 · {guests}명</span>
             {quote && typeof quote.total === "number" && <strong>{won(quote.total)}</strong>}
           </div>
           <fieldset disabled={busy}>
@@ -566,7 +551,7 @@ function RequestDialog() {
   </>;
 }
 
-function Lookup() {
+export function Lookup() {
   const { site, calendar, refresh } = useStay();
   const [code, setCode] = useState(""), [phone, setPhone] = useState(""), [found, setFound] = useState<StayBooking | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const mine = calendar?.mine ?? [];
@@ -605,9 +590,8 @@ const STEPS = [["01", "객실·날짜", "달력에서 체크인·체크아웃"],
 const PAY_STEPS = [["01", "객실·날짜", "달력에서 체크인·체크아웃"], ["02", "예약자 정보", "이름과 휴대폰 번호만"], ["03", "카드 결제", "토스페이먼츠 결제창"], ["04", "예약 확정", "결제 즉시 확정 문자"]];
 
 // 07 — 예약
-// before: 달력 위에 덧붙일 내용 (빠른 날짜 고르기 등)
-export function BookingSection({ before }: { before?: ReactNode } = {}) {
-  const { site, config, pay } = useStay();
+export function BookingSection() {
+  const { config, pay } = useStay();
   return <section className="lm-section lm-reserve" id="reserve" aria-labelledby="lm-reserve-title">
     <div className="lm-wrap">
       <div className="lm-head lm-reserve-head">
@@ -619,20 +603,19 @@ export function BookingSection({ before }: { before?: ReactNode } = {}) {
       </div>
       {config.notice && <p className="lm-notice" data-reveal>{config.notice}</p>}
       <div data-reveal><RoomSwitch /></div>
-      {before}
       <div className="lm-reserve-grid" data-reveal>
         <CalendarCard />
         <Summary />
       </div>
       <Lookup />
     </div>
-    {site.checkoutPath ? null : <RequestDialog />}
+    <RequestDialog />
   </section>;
 }
 
 // 휴대폰 하단 고정 바 — 날짜를 다 고르면 '예약·결제'(또는 '예약 신청') 버튼이 된다
 export function MobileBar() {
-  const { site, room, roomOpen, checkIn, checkOut, nights, guests, fromPrice, calendar, dialogOpen, startReserve, pay, payNow } = useStay();
+  const { room, roomOpen, checkIn, checkOut, nights, guests, fromPrice, calendar, dialogOpen, setDialogOpen, pay, payNow } = useStay();
   const [inReserve, setInReserve] = useState(false), [shown, setShown] = useState(false);
   useEffect(() => {
     const target = document.getElementById("reserve");
@@ -647,9 +630,9 @@ export function MobileBar() {
   const from = fromPrice(room);
   return <div className="lm-mobilebar" data-shown={(shown && !dialogOpen) || undefined}>
     <div>
-      {nights ? <><b>{shortDate(checkIn)} → {shortDate(checkOut)}</b><small>{site.rooms[room].name} · {nights}박 · {guests}명</small></>
-        : <><b>{from !== null ? `1박 ${won(from)}부터` : site.label}</b><small>{checkIn ? "체크아웃 날짜를 골라 주세요" : pay ? "카드 결제 후 바로 예약 확정" : "신청 단계에서는 결제하지 않아요"}</small></>}
+      {nights ? <><b>{shortDate(checkIn)} → {shortDate(checkOut)}</b><small>{ROOMS[room].name} · {nights}박 · {guests}명</small></>
+        : <><b>{from !== null ? `1박 ${won(from)}부터` : "LIMEN · 연남동"}</b><small>{checkIn ? "체크아웃 날짜를 골라 주세요" : pay ? "카드 결제 후 바로 예약 확정" : "신청 단계에서는 결제하지 않아요"}</small></>}
     </div>
-    <button type="button" className="lm-btn lm-btn-dark" onClick={() => (ready ? startReserve() : goReserve())}>{ready ? (payNow ? "예약·결제" : "예약 신청") : inReserve ? "날짜 선택" : "예약하기"}</button>
+    <button type="button" className="lm-btn lm-btn-dark" onClick={() => (ready ? setDialogOpen(true) : goReserve())}>{ready ? (payNow ? "예약·결제" : "예약 신청") : inReserve ? "날짜 선택" : "예약하기"}</button>
   </div>;
 }

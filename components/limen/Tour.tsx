@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { DOOR_SIZES, ROOMS, ROOM_KEYS, SPACES_BY_ROOM, srcSet, type Space } from "@/components/limen/content";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DOOR_SIZES, ROOMS, ROOM_KEYS, SPACES_BY_ROOM, srcSet, type RoomKey, type Space } from "@/components/limen/content";
 import { RoomCta, useStay } from "@/components/limen/Booking";
-import { people, type RoomKey } from "@/components/limen/stay";
 
 // 05 — 공간 둘러보기. 객실(원룸·투룸)을 고르면 그 객실의 사진으로 바뀐다.
 //  문 모양 사진 틀이 화면에 붙어 있고, 글이 지나갈 때마다 사진이 문이 열리듯 바뀐다 — 휴대폰과 넓은 화면이 같은 장면을 쓴다.
@@ -51,12 +50,11 @@ function Lightbox({ spaces, index, onClose, onMove }: { spaces: Space[]; index: 
   </dialog>;
 }
 
-// 객실과 사진을 따로 주지 않으면 LIMEN 의 것을 쓴다. 객실마다 사진이 한 장 이상 있어야 한다.
-export default function Tour({ title = <>문에서 문으로,<br />천천히 둘러보기</>, rooms = ROOMS, roomKeys = ROOM_KEYS, spacesByRoom = SPACES_BY_ROOM }: { title?: ReactNode; rooms?: Record<RoomKey, { name: string }>; roomKeys?: RoomKey[]; spacesByRoom?: Record<RoomKey, Space[]> }) {
+export default function Tour() {
   const { config } = useStay();
-  const [room, setRoom] = useState<RoomKey>(roomKeys[0]), [active, setActive] = useState(0), [zoom, setZoom] = useState<number | null>(null), [near, setNear] = useState(false);
+  const [room, setRoom] = useState<RoomKey>("one"), [active, setActive] = useState(0), [zoom, setZoom] = useState<number | null>(null), [near, setNear] = useState(false);
   const list = useRef<HTMLOListElement>(null), section = useRef<HTMLElement>(null);
-  const spaces = spacesByRoom[room];
+  const spaces = SPACES_BY_ROOM[room];
   const choose = (next: RoomKey) => { if (next !== room) { setRoom(next); setActive(0); setZoom(null); } };
 
   // 겹쳐 둔 사진은 가려져 있는 동안 지연 로딩이 시작되지 않는다 — 이 구간이 가까워지면 한꺼번에 받아 둔다
@@ -95,13 +93,13 @@ export default function Tour({ title = <>문에서 문으로,<br />천천히 둘
     <div className="lm-wrap">
       <div className="lm-head lm-tour-head">
         <p className="lm-label" data-reveal><b>03</b><span>SPACE</span></p>
-        <h2 className="lm-h2" id="lm-tour-title" data-reveal>{title}</h2>
+        <h2 className="lm-h2" id="lm-tour-title" data-reveal>문에서 문으로,<br />천천히 둘러보기</h2>
         <div className="lm-tour-pick" data-reveal>
-          {roomKeys.length > 1 && <div className="lm-tour-tabs" role="tablist" aria-label="둘러볼 객실">
-            {roomKeys.map(key => <button key={key} type="button" role="tab" aria-selected={room === key} onClick={() => choose(key)}>
-              {rooms[key].name}<small>{people(config.rooms[key].guests)} · 사진 {spacesByRoom[key].length}장</small>
+          <div className="lm-tour-tabs" role="tablist" aria-label="둘러볼 객실">
+            {ROOM_KEYS.map(key => <button key={key} type="button" role="tab" aria-selected={room === key} onClick={() => choose(key)}>
+              {ROOMS[key].name}<small>{config.rooms[key].guests}인 · 사진 {SPACES_BY_ROOM[key].length}장</small>
             </button>)}
-          </div>}
+          </div>
           <RoomCta room={room} />
         </div>
       </div>
@@ -111,7 +109,7 @@ export default function Tour({ title = <>문에서 문으로,<br />천천히 둘
             {spaces.map((s, i) => <img key={s.key} src={s.photo.src} srcSet={srcSet(s.photo)} sizes={TOUR_SIZES} alt="" loading={near ? "eager" : "lazy"} decoding="async" data-on={i === active || undefined} data-before={i < active || undefined} />)}
             <span className="lm-tour-zoom" aria-hidden="true">＋</span>
           </div>
-          <p className="lm-tour-count"><b key={active} className="lm-flip">{pad(active + 1)}</b><i>/ {pad(spaces.length)}</i><span key={`t${active}`} className="lm-flip">{rooms[room].name} · {current.label}</span></p>
+          <p className="lm-tour-count"><b key={active} className="lm-flip">{pad(active + 1)}</b><i>/ {pad(spaces.length)}</i><span key={`t${active}`} className="lm-flip">{ROOMS[room].name} · {current.label}</span></p>
         </div>
         <ol className="lm-tour-steps" ref={list}>
           {spaces.map((s, i) => <li key={s.key} data-on={i === active || undefined}>
