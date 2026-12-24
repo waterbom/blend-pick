@@ -2,12 +2,11 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { loadTossPayments } from "@tosspayments/tosspayments-sdk";
 import { commerceParams, fbqTrack } from "@/lib/analytics";
-import { payErrorMessage, tossMobilePhone } from "@/lib/pay-utils";
+import { openStayPayment, stayPaymentError } from "@/components/limen/payment";
 import { useMetaEvent } from "@/lib/use-meta-event";
-import { RATE_ROWS, ROOMS, ROOM_KEYS, type RoomKey, type StayConfig } from "@/components/limen/content";
-import { DAY, SEASON, STATUS, WEEK, addDays, shortDate, stayApi as api, weekdayOf, won, type RoomCalendar, type StayBooking, type StayOrder } from "@/components/limen/stay";
+import { LIMEN_SITE, RATE_ROWS, ROOMS as LIMEN_ROOMS, ROOM_KEYS, type StayConfig, type StaySite } from "@/components/limen/content";
+import { DAY, SEASON, STATUS, WEEK, addDays, shortDate, stayApi as api, weekdayOf, won, type RoomCalendar, type RoomKey, type StayBooking, type StayOrder } from "@/components/limen/stay";
 
 // LIMEN 달력 예약 — 객실 선택 → 날짜 → 인원 → 예약자 정보 → (카드 결제 또는 예약 신청) → 완료.
 // 히어로의 빠른 예약 바, 객실 카드의 버튼, 본문 달력, 모바일 하단 바가 같은 선택 상태를 함께 쓴다 (StayProvider).
@@ -15,6 +14,7 @@ import { DAY, SEASON, STATUS, WEEK, addDays, shortDate, stayApi as api, weekdayO
 // 요금이 모두 정해진 일정이고 카드 결제가 켜져 있으면 블랜드픽과 같은 토스 결제창으로 바로 결제·확정한다.
 // 그렇지 않은 일정은 결제 없이 신청만 받고 운영자가 확정한다. 어느 쪽인지는 서버가 정한다 (calendar.pay).
 
+const ROOMS: Record<RoomKey, (typeof LIMEN_ROOMS)["one"]> = LIMEN_ROOMS;
 // 달력 칸용 짧은 요금 — 200,000 → 20만, 185,000 → 18.5만
 const manwon = (n: number) => `${(Math.round(n / 1000) / 10).toLocaleString("ko-KR")}만`;
 const Arrow = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>;
@@ -24,15 +24,17 @@ type Calendar = {
   rooms: Record<RoomKey, RoomCalendar>;
   mine: StayBooking[]; phoneVerify: boolean;
   pay: boolean; termsKey: string; // 카드 결제 가능 여부, 화면에 보여 준 환불 규정의 지문
+  sale?: "before" | "open" | "ended"; // 공구 판매 기간을 두는 숙소만
 };
 type Quote = { nightly: { day: string; price: number | null }[]; total: number | null };
 
 type Stay = {
+  site: StaySite;
   calendar: Calendar | null; config: StayConfig; loadError: string; refresh: () => Promise<void>;
   termsRevision: number;
   room: RoomKey; setRoom: (room: RoomKey) => void; roomOpen: boolean; maxGuests: number;
   checkIn: string; checkOut: string; guests: number; nights: number; hint: string;
-  setGuests: (n: number) => void; choose: (day: string) => void; reset: () => void;
+  setGuests: (n: number) => void; choose: (day: string) => void; pick: (checkIn: string, checkOut: string) => void; reset: () => void;
   selectable: (day: string) => boolean; canCheckout: (day: string) => boolean;
   priceOf: (day: string) => number | null; seasonOf: (day: string) => "shoulder" | "peak" | undefined;
   quote: Quote | null;
@@ -49,17 +51,20 @@ export function useStay() {
   return value;
 }
 
-export function StayProvider({ initialConfig, initialPay = false, clientKey = "", children }: { initialConfig: StayConfig; initialPay?: boolean; clientKey?: string; children: ReactNode }) {
+// site: 어느 숙소의 예약인지 (이름·주소·API·객실). 따로 주지 않으면 LIMEN.
+export type StaySelection = { checkIn: string; checkOut: string; guests: number };
+// initialStay: 주소에 담겨 온 일정 (결제 페이지에서 날짜를 바꾸러 돌아온 경우 등). 달력을 읽은 뒤 막힌 날짜면 비워진다.
+export function StayProvider({ site = LIMEN_SITE, initialStay, initialConfig, initialPay = false, clientKey = "", children }: { site?: StaySite; initialStay?: StaySelection; initialConfig: StayConfig; initialPay?: boolean; clientKey?: string; children: ReactNode }) {
   const [{ calendar, termsRevision }, setCalendarSnapshot] = useState<{ calendar: Calendar | null; termsRevision: number }>({ calendar: null, termsRevision: 0 });
   const [loadError, setLoadError] = useState("");
-  const [room, setRoomKey] = useState<RoomKey>("two");
-  const [checkIn, setIn] = useState(""), [checkOut, setOut] = useState(""), [guestCount, setGuestCount] = useState(2), [hint, setHint] = useState("");
+  const [room, setRoomKey] = useState<RoomKey>(site.defaultRoom);
+  const [checkIn, setIn] = useState(initialStay?.checkIn ?? ""), [checkOut, setOut] = useState(initialStay?.checkOut ?? ""), [guestCount, setGuestCount] = useState(initialStay?.guests ?? 2), [hint, setHint] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  const serial = useRef(0), picked = useRef({ room: "two" as RoomKey, checkIn: "", checkOut: "" });
+  const serial = useRef(0), picked = useRef({ room: site.defaultRoom, checkIn: initialStay?.checkIn ?? "", checkOut: initialStay?.checkOut ?? "" });
   // 가장 마지막에 보낸 요청의 응답만 화면에 반영한다 (serial)
   const refresh = useCallback((): Promise<void> => {
     const current = ++serial.current;
-    return fetch("/api/limen", { cache: "no-store" }).then(async response => {
+    return fetch(site.api, { cache: "no-store" }).then(async response => {
       const data: Calendar = await response.json();
       if (!response.ok) throw Error("load failed");
       if (current !== serial.current) return;
@@ -80,7 +85,7 @@ export function StayProvider({ initialConfig, initialPay = false, clientKey = ""
     }).catch(() => {
       if (current === serial.current) setLoadError("예약 달력을 불러오지 못했어요.");
     });
-  }, []);
+  }, [site.api]);
   useEffect(() => { picked.current = { room, checkIn, checkOut }; }, [room, checkIn, checkOut]);
   useEffect(() => {
     const counter = serial;
@@ -90,10 +95,10 @@ export function StayProvider({ initialConfig, initialPay = false, clientKey = ""
     document.addEventListener("visibilitychange", onFocus);
     return () => { counter.current++; document.removeEventListener("visibilitychange", onFocus); };
   }, [refresh]);
-  useMetaEvent("ViewContent", "hotel-limen", { content_type: "product", content_ids: ["hotel-limen"] });
+  useMetaEvent("ViewContent", `hotel-${site.key}`, { content_type: "product", content_ids: [`hotel-${site.key}`] });
 
   const config = calendar?.config ?? initialConfig;
-  const rates = config.rooms[room], maxGuests = rates.guests, roomOpen = config.open && rates.open;
+  const rates = config.rooms[room], maxGuests = rates.guests, roomOpen = config.open && rates.open && (calendar?.sale ?? "open") === "open";
   const guests = Math.min(guestCount, maxGuests);
   const data = calendar?.rooms[room];
   const sets = useMemo(() => ({ closed: new Set(data?.closed), taken: new Set(data?.taken) }), [data]);
@@ -121,6 +126,8 @@ export function StayProvider({ initialConfig, initialPay = false, clientKey = ""
     if (checkIn && !checkOut && day > checkIn) setHint("사이에 마감된 날짜가 있어 체크인을 다시 잡았어요. 체크아웃을 골라 주세요.");
     setIn(day); setOut("");
   }, [checkIn, checkOut, canCheckout, selectable, config.maxNights]);
+  // 입실일과 퇴실일을 한 번에 정한다 (부르는 쪽에서 예약 가능한 일정인지 확인한다)
+  const pick = useCallback((from: string, to: string) => { setHint(""); setIn(from); setOut(to); }, []);
   const reset = useCallback(() => { setIn(""); setOut(""); setHint(""); }, []);
   const setGuests = useCallback((n: number) => setGuestCount(Math.max(1, Math.min(maxGuests, n))), [maxGuests]);
   // 객실마다 달력이 다르므로 객실을 바꾸면 고른 날짜를 비운다
@@ -135,14 +142,14 @@ export function StayProvider({ initialConfig, initialPay = false, clientKey = ""
     return { nightly, total: nightly.every(n => n.price !== null) ? nightly.reduce((sum, n) => sum + (n.price as number), 0) : null };
   }, [nights, checkIn, priceOf]);
   const fromPrice = useCallback((key?: RoomKey) => {
-    const prices = (key ? [key] : ROOM_KEYS.filter(k => config.rooms[k].open)).flatMap(k => RATE_ROWS.map(row => config.rooms[k][row.key])).filter((v): v is number => typeof v === "number");
+    const prices = (key ? [key] : site.roomKeys.filter(k => config.rooms[k].open)).flatMap(k => RATE_ROWS.map(row => config.rooms[k][row.key])).filter((v): v is number => typeof v === "number");
     return prices.length ? Math.min(...prices) : null;
-  }, [config.rooms]);
+  }, [config.rooms, site.roomKeys]);
 
   const pay = (calendar ? calendar.pay : initialPay) && !!clientKey;
   const payNow = pay && !!calendar && typeof quote?.total === "number";
   const value: Stay = {
-    calendar, config, loadError, refresh, termsRevision, room, setRoom, roomOpen, maxGuests, checkIn, checkOut, guests, nights, hint, setGuests, choose, reset,
+    site, calendar, config, loadError, refresh, termsRevision, room, setRoom, roomOpen, maxGuests, checkIn, checkOut, guests, nights, hint, setGuests, choose, pick, reset,
     selectable, canCheckout, priceOf, seasonOf, quote, fromPrice, dialogOpen, setDialogOpen, pay, payNow, clientKey,
   };
   return <StayContext.Provider value={value}>{children}</StayContext.Provider>;
@@ -333,7 +340,7 @@ function Summary() {
   </aside>;
 }
 
-function Consent({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
+export function Consent({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
   return <div className="lm-consent">
     <label><input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} /><span><b>[필수]</b> 개인정보 수집·이용에 동의합니다.</span></label>
     <details><summary>내용 보기</summary>
@@ -372,16 +379,14 @@ function StatusCard({ booking, onCancel, busy }: { booking: StayBooking; onCance
   </div>;
 }
 
-// 결제창에서 사용자가 직접 닫았을 때 토스가 알려주는 코드
-const PAY_CANCEL_CODES = ["USER_CANCEL", "PAY_PROCESS_CANCELED", "PAY_PROCESS_ABORTED"];
-const TERMS_CHANGED_NOTICE = "취소·환불 규정이 바뀌었어요. 변경된 내용을 확인하고 다시 동의해 주세요.";
-const TERMS_UNAVAILABLE_NOTICE = "취소·환불 규정을 확인할 수 없어요. 다시 불러와 주세요.";
+export const TERMS_CHANGED_NOTICE = "취소·환불 규정이 바뀌었어요. 변경된 내용을 확인하고 다시 동의해 주세요.";
+export const TERMS_UNAVAILABLE_NOTICE = "취소·환불 규정을 확인할 수 없어요. 다시 불러와 주세요.";
 
 // 예약 창 — 휴대폰에서는 아래에서 올라오는 시트, 넓은 화면에서는 가운데 창.
 // 카드 결제 일정: 예약자 정보 + 환불 규정 동의 → 날짜를 잡고 토스 결제창을 연다 → 결과 화면(/hotel/limen/result)에서 승인.
 // 신청 일정: 예약자 정보만 받고 바로 접수 완료를 보여 준다.
 function RequestDialog() {
-  const { calendar, config, room, checkIn, checkOut, guests, nights, quote, dialogOpen, setDialogOpen, refresh, reset, payNow, clientKey, termsRevision } = useStay();
+  const { site, calendar, config, room, checkIn, checkOut, guests, nights, quote, dialogOpen, setDialogOpen, refresh, reset, payNow, clientKey, termsRevision } = useStay();
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null), requestId = useRef(""), sending = useRef(false), closedByCode = useRef(false);
   const [name, setName] = useState(""), [phone, setPhone] = useState(""), [memo, setMemo] = useState(""), [agree, setAgree] = useState(false);
@@ -459,24 +464,14 @@ function RequestDialog() {
       fbqTrack("InitiateCheckout", commerceParams([{ id: "hotel-limen", quantity: 1, price: order.amount }]));
       // 2) 결제창이 가려지지 않게 예약 창을 닫고, 블랜드픽과 같은 토스 결제창을 연다
       setDialogOpen(false); setPaying(true);
-      const toss = await loadTossPayments(clientKey);
-      await toss.payment({ customerKey: "ANONYMOUS" }).requestPayment({
-        method: "CARD",
-        amount: { currency: "KRW", value: order.amount },
-        orderId: order.orderId,
-        orderName: `LIMEN ${ROOMS[room].name} ${checkIn} ~ ${checkOut}`,
-        customerName: name.trim(),
-        customerMobilePhone: tossMobilePhone(digits),
-        successUrl: `${window.location.origin}/hotel/limen/result`,
-        failUrl: `${window.location.origin}/hotel/limen/result?failed=1&booking=${encodeURIComponent(order.orderId)}`,
-      });
+      await openStayPayment({ site, clientKey, orderId: order.orderId, amount: order.amount, room, checkIn, checkOut, name, phone: digits });
       // 3) 결제가 끝나면 결과 화면으로 이동해 서버에서 승인한다
     } catch (err) {
       requestId.current = "";
       if (orderId) {
         // 결제창을 닫았거나 열지 못함 — 승인된 결제가 없으므로 잡아 둔 날짜를 바로 돌려준다
         await api<StayOrder>({ action: "abandon", orderId }).catch(() => {});
-        setError(PAY_CANCEL_CODES.includes((err as { code?: string }).code || "") ? "결제를 취소했어요. 잡아 둔 날짜는 다시 열렸습니다." : (payErrorMessage(err) || "결제를 취소했어요. 잡아 둔 날짜는 다시 열렸습니다."));
+        setError(stayPaymentError(err));
         setDialogOpen(true);
       } else setError((err as Error).message);
       setPaying(false);
@@ -556,14 +551,14 @@ function RequestDialog() {
   </>;
 }
 
-function Lookup() {
-  const { calendar, refresh } = useStay();
+export function Lookup() {
+  const { site, calendar, refresh } = useStay();
   const [code, setCode] = useState(""), [phone, setPhone] = useState(""), [found, setFound] = useState<StayBooking | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const mine = calendar?.mine ?? [];
   async function run(action: "lookup" | "cancel", target = { code, phone }) {
     setBusy(true); setError("");
     try {
-      const booking = await api({ action, ...target });
+      const booking = await api({ action, ...target }, site.api);
       setFound(booking);
       if (action === "cancel") await refresh();
     } catch (e) {
@@ -576,12 +571,12 @@ function Lookup() {
     <div>
       <p className="lm-label"><b>—</b><span>MY BOOKING</span></p>
       <h3 className="lm-h3">내 예약 확인</h3>
-      <p className="lm-fine">예약번호(LM-으로 시작)와 예약할 때 적은 휴대폰 번호를 입력해 주세요.</p>
+      <p className="lm-fine">예약번호({site.codePrefix}-으로 시작)와 예약할 때 적은 휴대폰 번호를 입력해 주세요.</p>
     </div>
     <div className="lm-lookup-body">
       {mine.length > 0 && !found && <div className="lm-mine"><small>이 기기에서 진행한 예약</small>{mine.map(b => <StatusCard key={b.code} booking={b} />)}</div>}
       <form onSubmit={e => { e.preventDefault(); void run("lookup"); }}>
-        <label className="lm-field">예약번호<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} required placeholder="LM-XXXXXX" maxLength={10} autoCapitalize="characters" /></label>
+        <label className="lm-field">예약번호<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} required placeholder={`${site.codePrefix}-XXXXXX`} maxLength={10} autoCapitalize="characters" /></label>
         <label className="lm-field">휴대폰 번호<input value={phone} onChange={e => setPhone(e.target.value)} required inputMode="tel" placeholder="010-0000-0000" /></label>
         <button type="submit" className="lm-btn lm-btn-line" disabled={busy}>{busy ? "확인 중…" : "조회하기"}</button>
       </form>

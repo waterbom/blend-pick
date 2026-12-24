@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 // 손님 화면(/hotel/limen)의 달력·요금·주소·입실 시간은 모두 여기서 넣은 값으로 바뀐다.
 // 날짜별 요금과 시즌, 표준 규정에 따른 환불 금액은 서버(lib/limen-core.cjs)가 계산해 내려준다 — 화면은 다시 계산하지 않는다.
 
-type RoomKey = "one" | "two";
+type RoomKey = string; // 객실 열쇠는 숙소마다 다르다 (LIMEN: one · two)
 type RateKey = "weekday" | "friday" | "saturday" | "shoulder" | "peak";
 type Season = "" | "normal" | "shoulder" | "peak"; // 날짜에 지정한 시즌 ("" = 시즌 달력을 따름, normal = 평시로 고정)
 // 표준 환불 규정대로 계산한 금액 (표준 규정에 동의한 결제 예약에만 있다). asked: 손님이 취소를 요청한 시각 기준인지
@@ -29,6 +29,7 @@ type Config = {
   checkInTime: string; checkOutTime: string;
   address: string; walkNote: string; parkingNote: string; mapUrl: string; notice: string; rules: string; notifyPhone: string;
   autoSeasons: boolean; payOnline: boolean; refundTerms: string;
+  saleStart?: string; saleEnd?: string; // 공구 판매 기간을 두는 숙소만
 };
 type Data = {
   today: string; config: Config; days: DayRow[]; bookings: Booking[];
@@ -44,8 +45,12 @@ type Data = {
   refundTemplate: string;  // 단궁 예약에 쓰는 환불 규정 (불러와서 고쳐 쓰는 참고용)
 };
 
-const ROOMS: { key: RoomKey; name: string }[] = [{ key: "one", name: "원룸" }, { key: "two", name: "투룸" }];
-const ROOM_NAME: Record<RoomKey, string> = { one: "원룸", two: "투룸" };
+// 어느 숙소를 관리하는지 — 따로 주지 않으면 LIMEN. 예약·결제 처리와 화면은 같고 이름·주소·객실만 다르다.
+export type AdminStay = { name: string; intro: string; path: string; api: string; rooms: { key: RoomKey; name: string }[]; defaultRoom: RoomKey };
+const LIMEN_ADMIN: AdminStay = {
+  name: "LIMEN", intro: "연남동 LIMEN(리멘)의 예약·결제, 객실 요금, 날짜, 안내 문구를 관리합니다. 단궁·유탑 예약과 따로 집계됩니다.",
+  path: "/hotel/limen", api: "/api/admin/limen", rooms: [{ key: "one", name: "원룸" }, { key: "two", name: "투룸" }], defaultRoom: "two",
+};
 const RATES: { key: RateKey; label: string }[] = [
   { key: "weekday", label: "주중 (일–목)" }, { key: "friday", label: "금요일" }, { key: "saturday", label: "토요일" }, { key: "shoulder", label: "준성수기" }, { key: "peak", label: "극성수기" },
 ];
@@ -76,24 +81,25 @@ const nightsOf = (b: Booking) => Math.round((Date.parse(b.check_out) - Date.pars
 const stamp = (value: string) => new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const input = "block w-full border p-2 mt-1 rounded";
 
-export default function LimenAdmin() {
+export default function LimenAdmin({ stay = LIMEN_ADMIN }: { stay?: AdminStay } = {}) {
+  const ROOMS = stay.rooms, ROOM_NAME: Record<RoomKey, string> = Object.fromEntries(ROOMS.map(r => [r.key, r.name]));
   const [data, setData] = useState<Data | null>(null), [config, setConfig] = useState<Config | null>(null);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<"requested" | "confirmed" | "all">("requested"), [notify, setNotify] = useState(true);
-  const [month, setMonth] = useState(0), [range, setRange] = useState({ start: "", end: "" }), [targets, setTargets] = useState<RoomKey[]>(["one", "two"]);
+  const [month, setMonth] = useState(0), [range, setRange] = useState({ start: "", end: "" }), [targets, setTargets] = useState<RoomKey[]>(ROOMS.map(r => r.key));
   const [dayPrice, setDayPrice] = useState(""), [dayNote, setDayNote] = useState("");
 
-  const load = useCallback(() => fetch("/api/admin/limen", { cache: "no-store" }).then(async response => {
+  const load = useCallback(() => fetch(stay.api, { cache: "no-store" }).then(async response => {
     const body = await response.json();
     if (!response.ok) throw Error(body.error || "불러오지 못했습니다.");
     setData(body); setConfig(body.config);
-  }), []);
+  }), [stay.api]);
   useEffect(() => { load().catch(e => setError((e as Error).message)); }, [load]);
 
   async function post(body: object, done = "저장했습니다.") {
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/admin/limen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch(stay.api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok) throw Error(result.error || "처리하지 못했습니다.");
       await load(); setNotice(done);
@@ -149,14 +155,14 @@ export default function LimenAdmin() {
 
   // 객실 → 날짜 → 상태 (블럭표 색칠용)
   const dayInfo = useMemo(() => {
-    const map: Record<RoomKey, Map<string, { booking?: Booking; row?: DayRow }>> = { one: new Map(), two: new Map() };
+    const map: Record<RoomKey, Map<string, { booking?: Booking; row?: DayRow }>> = Object.fromEntries(ROOMS.map(r => [r.key, new Map()]));
     for (const row of data?.days ?? []) map[row.room]?.set(row.day, { row });
     for (const b of data?.bookings ?? []) {
       if (!HOLDING.includes(b.status) || !map[b.room]) continue;
       for (let day = b.check_in; day < b.check_out; day = addDays(day, 1)) map[b.room].set(day, { ...map[b.room].get(day), booking: b });
     }
     return map;
-  }, [data]);
+  }, [data, ROOMS]);
   // 블럭표의 칸을 누르면 그 객실의 날짜 범위를 고른다 (첫 번째 누름 = 시작일, 두 번째 = 종료일)
   function pickCell(room: RoomKey, day: string) {
     const fresh = !range.start || !!range.end || targets.length !== 1 || targets[0] !== room;
@@ -166,7 +172,7 @@ export default function LimenAdmin() {
   const rangeEnd = range.end || range.start;
   const days = (patch: object, done: string) => void post({ action: "days", rooms: targets, start: range.start, end: rangeEnd, ...patch }, done);
 
-  if (!data || !config) return <div className="commerce-reservation-workspace max-w-6xl mx-auto space-y-6"><h1 className="text-2xl font-bold">LIMEN 예약</h1>{error ? <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
+  if (!data || !config) return <div className="commerce-reservation-workspace max-w-6xl mx-auto space-y-6"><h1 className="text-2xl font-bold">{stay.name} 예약</h1>{error ? <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p> : <p className="text-sm text-gray-600">불러오는 중…</p>}</div>;
 
   const waiting = data.bookings.filter(b => b.status === "requested"), upcoming = data.bookings.filter(b => b.status === "confirmed" && b.check_out >= data.today);
   const cancelAsks = data.bookings.filter(b => b.status === "confirmed" && b.cancel_requested);
@@ -188,8 +194,8 @@ export default function LimenAdmin() {
 
   return <div className="commerce-reservation-workspace max-w-6xl mx-auto space-y-6">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><h1 className="text-2xl font-bold">LIMEN 예약</h1><p className="text-sm text-gray-600 mt-1">연남동 LIMEN(리멘)의 예약·결제, 객실 요금, 날짜, 안내 문구를 관리합니다. 단궁·유탑 예약과 따로 집계됩니다.</p></div>
-      <a className="text-sm underline" href="/hotel/limen" target="_blank" rel="noopener noreferrer">손님 화면 열기 ↗</a>
+      <div><h1 className="text-2xl font-bold">{stay.name} 예약</h1><p className="text-sm text-gray-600 mt-1">{stay.intro}</p></div>
+      <a className="text-sm underline" href={stay.path} target="_blank" rel="noopener noreferrer">손님 화면 열기 ↗</a>
     </div>
     {error && <p role="alert" className="p-3 bg-red-50 text-red-800">{error}</p>}
     {notice && <p role="status" className="p-3 bg-green-50 text-green-900">{notice}</p>}
@@ -327,7 +333,7 @@ export default function LimenAdmin() {
       <h2 className="font-bold text-lg">3. 예약 직접 등록</h2>
       <p className="text-sm text-gray-600">전화·다른 채널로 받은 예약을 넣으면 바로 확정으로 등록되고 그 객실의 날짜가 마감됩니다.</p>
       <fieldset disabled={busy} className="grid sm:grid-cols-4 gap-3">
-        <label className="text-sm">객실<select className={input} name="room" defaultValue="two" required>{ROOMS.map(room => <option key={room.key} value={room.key}>{room.name} (최대 {config.rooms[room.key].guests}인)</option>)}</select></label>
+        <label className="text-sm">객실<select className={input} name="room" defaultValue={stay.defaultRoom} required>{ROOMS.map(room => <option key={room.key} value={room.key}>{room.name} (최대 {config.rooms[room.key].guests}인)</option>)}</select></label>
         <label className="text-sm">입실일<input className={input} name="checkIn" type="date" required /></label>
         <label className="text-sm">퇴실일<input className={input} name="checkOut" type="date" required /></label>
         <label className="text-sm">인원<input className={input} name="guests" type="number" min={1} max={20} defaultValue={2} required /></label>
@@ -342,7 +348,11 @@ export default function LimenAdmin() {
       <h2 className="font-bold text-lg">4. 객실 요금표 · 기본 설정</h2>
       <p className="text-sm text-gray-600">요금표는 손님 화면의 ‘객실과 요금’과 달력에 그대로 표시됩니다. 요금 칸을 비우면 그 요일·시즌은 요금 없이 신청으로만 받습니다. 주소·시간처럼 비워 둔 항목은 ‘예약 확정 시 안내’로 표시됩니다.</p>
       <fieldset disabled={busy} className="space-y-4">
-        <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={config.open} onChange={e => field("open", e.target.checked)} />예약 받기 <span className="font-normal text-sm text-gray-600">(끄면 두 객실 모두 예약을 받지 않습니다)</span></label>
+        <label className="flex items-center gap-2 font-bold"><input type="checkbox" checked={config.open} onChange={e => field("open", e.target.checked)} />예약 받기 <span className="font-normal text-sm text-gray-600">{ROOMS.length > 1 ? "(끄면 두 객실 모두 예약을 받지 않습니다)" : "(끄면 예약을 받지 않습니다)"}</span></label>
+        {config.saleStart !== undefined && <div className="grid sm:grid-cols-2 gap-3">
+          <label className="text-sm">공구 판매 시작 <span className="text-gray-500">(한국 시간 · 비우면 제한 없음)</span><input className={input} type="datetime-local" value={config.saleStart} onChange={e => field("saleStart", e.target.value)} /></label>
+          <label className="text-sm">공구 판매 종료 <span className="text-gray-500">(이 시각부터 예약·결제를 받지 않습니다)</span><input className={input} type="datetime-local" value={config.saleEnd} onChange={e => field("saleEnd", e.target.value)} /></label>
+        </div>}
         <div className="overflow-x-auto">
           <table className="w-full text-sm whitespace-nowrap">
             <thead><tr><th className="p-2 text-left">객실</th><th className="p-2 text-left">예약 받기</th><th className="p-2 text-left">최대 인원</th>{RATES.map(rate => <th key={rate.key} className="p-2 text-left">{rate.label} (원)</th>)}</tr></thead>
@@ -383,7 +393,7 @@ export default function LimenAdmin() {
             <textarea className={`${input} min-h-44`} maxLength={4000} value={config.refundTerms} onChange={e => field("refundTerms", e.target.value)} placeholder={"예: 이용일 7일 전까지 전액 환불\n예: 이용일 3~6일 전 50% 환불\n예: 이용일 2일 전부터 환불 불가"} /></label>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="border px-3 py-1.5 rounded text-sm bg-white" disabled={config.refundTerms === data.standardRefundTerms} onClick={() => { if (!config.refundTerms.trim() || window.confirm("지금 적힌 규정을 지우고 표준 규정(공정위 기준)으로 되돌릴까요?")) field("refundTerms", data.standardRefundTerms); }}>표준 규정으로 되돌리기</button>
-            <button type="button" className="border px-3 py-1.5 rounded text-sm bg-white" onClick={() => { if (!config.refundTerms.trim() || window.confirm("지금 적힌 규정을 지우고 단궁 예약의 환불 규정으로 바꿀까요? 불러온 뒤 LIMEN에 맞게 고쳐서 저장하세요.")) field("refundTerms", data.refundTemplate); }}>단궁 예약의 환불 규정 불러오기</button>
+            <button type="button" className="border px-3 py-1.5 rounded text-sm bg-white" onClick={() => { if (!config.refundTerms.trim() || window.confirm(`지금 적힌 규정을 지우고 단궁 예약의 환불 규정으로 바꿀까요? 불러온 뒤 ${stay.name}에 맞게 고쳐서 저장하세요.`)) field("refundTerms", data.refundTemplate); }}>단궁 예약의 환불 규정 불러오기</button>
             {config.refundTerms === data.standardRefundTerms && <span className="text-sm text-gray-600">지금 표준 규정을 쓰고 있습니다.</span>}
           </div>
         </div>

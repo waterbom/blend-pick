@@ -1,5 +1,6 @@
 // LIMEN 예약 화면들이 함께 쓰는 타입·표시 형식·API 호출 (달력 예약, 결제 결과).
-import type { RoomKey } from "@/components/limen/content";
+// 객실 열쇠는 숙소마다 다르다 (LIMEN: one · two)
+export type RoomKey = string;
 
 export const DAY = 86400000;
 export const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
@@ -32,8 +33,8 @@ export const STATUS: Record<StayStatus, string> = {
 };
 export const SEASON: Record<"shoulder" | "peak", string> = { shoulder: "준성수기", peak: "극성수기" };
 
-export async function stayApi<T = StayBooking>(input: object): Promise<T> {
-  const response = await fetch("/api/limen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+export async function stayApi<T = StayBooking>(input: object, url = "/api/limen"): Promise<T> {
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(data.error || "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.");
   return data;

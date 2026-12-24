@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackPurchase } from "@/lib/analytics";
-import { LIMEN_PATH, KAKAO_URL } from "@/components/limen/content";
+import { KAKAO_URL, LIMEN_SITE, type StaySite } from "@/components/limen/content";
 import { STATUS, shortDate, stayApi, won, type StayOrder } from "@/components/limen/stay";
 
 // 카드 결제 결과 화면 — 토스 결제창에서 돌아오는 곳.
@@ -17,22 +17,22 @@ const HEADING: Record<string, string> = {
   requested: "예약 신청이 접수됐어요", declined: "예약이 어려운 일정이에요",
 };
 
-function load(initial: boolean): Promise<StayOrder | null> {
+function load(initial: boolean, api: string): Promise<StayOrder | null> {
   const params = new URLSearchParams(window.location.search);
   const id = params.get("orderId") || params.get("booking") || "";
   if (!id) return Promise.resolve(null);
-  if (initial && params.get("failed") === "1") return stayApi<StayOrder>({ action: "abandon", orderId: id });
+  if (initial && params.get("failed") === "1") return stayApi<StayOrder>({ action: "abandon", orderId: id }, api);
   if (initial && params.has("paymentKey") && params.has("amount")) {
-    return stayApi<StayOrder>({ action: "confirm", orderId: id, paymentKey: params.get("paymentKey"), amount: Number(params.get("amount")) });
+    return stayApi<StayOrder>({ action: "confirm", orderId: id, paymentKey: params.get("paymentKey"), amount: Number(params.get("amount")) }, api);
   }
-  return fetch(`/api/limen?order=${encodeURIComponent(id)}`, { cache: "no-store" }).then(async response => {
+  return fetch(`${api}?order=${encodeURIComponent(id)}`, { cache: "no-store" }).then(async response => {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(data.error || "예약 정보를 불러오지 못했어요.");
-    return ["confirming", "cancelling"].includes(data.booking?.status) ? stayApi<StayOrder>({ action: "reconcile", orderId: id }) : (data as StayOrder);
+    return ["confirming", "cancelling"].includes(data.booking?.status) ? stayApi<StayOrder>({ action: "reconcile", orderId: id }, api) : (data as StayOrder);
   });
 }
 
-export default function StayResult() {
+export default function StayResult({ site = LIMEN_SITE }: { site?: StaySite }) {
   const [order, setOrder] = useState<StayOrder | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(true), [empty, setEmpty] = useState(false);
   const [copied, setCopied] = useState(false), [unpaid, setUnpaid] = useState(false);
   const running = useRef(false);
@@ -42,28 +42,28 @@ export default function StayResult() {
     running.current = true;
     const params = new URLSearchParams(window.location.search);
     const justPaid = initial && params.has("paymentKey"), failedReturn = initial && params.get("failed") === "1";
-    load(initial).then(data => {
+    load(initial, site.api).then(data => {
       if (!data) { setEmpty(true); return; }
       setOrder(data); setError("");
-      window.history.replaceState(null, "", `${LIMEN_PATH}/result?orderId=${encodeURIComponent(data.orderId)}`);
+      window.history.replaceState(null, "", `${site.path}/result?orderId=${encodeURIComponent(data.orderId)}`);
       // 구매 이벤트는 서버가 승인한 금액으로, 방금 결제한 브라우저에서 한 번만 보낸다
       let recent = justPaid;
-      try { recent ||= window.sessionStorage.getItem("limen-last-order") === data.orderId; } catch { /* 저장소 없이도 동작 */ }
+      try { recent ||= window.sessionStorage.getItem(`${site.key}-last-order`) === data.orderId; } catch { /* 저장소 없이도 동작 */ }
       if (recent && data.booking.status === "confirmed" && data.booking.paid && typeof data.booking.amount === "number") {
-        trackPurchase("limen", data.orderId, data.booking.amount, [{ id: "hotel-limen", quantity: 1, price: data.booking.amount }]);
+        trackPurchase(site.key, data.orderId, data.booking.amount, [{ id: `hotel-${site.key}`, quantity: 1, price: data.booking.amount }]);
       }
     }).catch(e => {
       // 결제 실패로 돌아온 경우에는 예약을 못 찾아도 승인된 결제가 없다 (잡아 둔 날짜는 15분 안에 자동으로 열린다)
       if (failedReturn) setUnpaid(true); else setError((e as Error).message);
     }).finally(() => { running.current = false; setBusy(false); });
-  }, []);
+  }, [site]);
   useEffect(() => { settle(true); }, [settle]);
   const retry = () => { setBusy(true); setError(""); settle(!order); };
 
   const booking = order?.booking, status = booking?.status;
   const good = status === "confirmed";
   return <main className="lm-result">
-    <a className="lm-result-brand" href={LIMEN_PATH} aria-label="LIMEN 페이지로 돌아가기">LIMEN</a>
+    <a className="lm-result-brand" href={site.path} aria-label={`${site.name} 페이지로 돌아가기`}>{site.name}</a>
     <div className="lm-result-card" aria-live="polite">
       {booking && status ? <>
         {good
@@ -105,9 +105,9 @@ export default function StayResult() {
       {error && <p className="lm-form-error" role="alert">{error}</p>}
       <div className="lm-result-actions">
         {(error || status === "confirming" || status === "cancelling") && <button type="button" className="lm-btn lm-btn-dark lm-btn-block" disabled={busy} onClick={retry}>{busy ? "확인하는 중…" : "결제 상태 다시 확인"}</button>}
-        {(status === "expired" || status === "pending" || (unpaid && !order)) && <a className="lm-btn lm-btn-dark lm-btn-block" href={`${LIMEN_PATH}#reserve`}>날짜 다시 고르기</a>}
-        {good && <a className="lm-btn lm-btn-dark lm-btn-block" href={LIMEN_PATH}>LIMEN으로 돌아가기</a>}
-        {!busy && <a className="lm-btn lm-btn-line lm-btn-block" href={`${LIMEN_PATH}#lookup`}>예약번호로 조회·취소 요청</a>}
+        {(status === "expired" || status === "pending" || (unpaid && !order)) && <a className="lm-btn lm-btn-dark lm-btn-block" href={`${site.path}#reserve`}>날짜 다시 고르기</a>}
+        {good && <a className="lm-btn lm-btn-dark lm-btn-block" href={site.path}>{site.backLabel}</a>}
+        {!busy && <a className="lm-btn lm-btn-line lm-btn-block" href={`${site.path}#lookup`}>예약번호로 조회·취소 요청</a>}
       </div>
     </div>
     <p className="lm-result-help">도움이 필요하면 블랜드픽 <a href={KAKAO_URL} target="_blank" rel="noopener noreferrer">카카오 상담</a>으로 예약번호와 함께 문의해 주세요.</p>
