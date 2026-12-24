@@ -186,3 +186,51 @@
  .admin-commerce .ops-period-row label{max-width:100%;flex-wrap:wrap}
  .admin-commerce .ops-period-row input{max-width:100%}
 }
+
+/* Sanjipick supply prices */
+.supply-note { padding: 12px 18px; font-size: 12px; line-height: 1.75; color: #5c6973; word-break: keep-all }
+.supply-grid { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1.3fr)) minmax(0, .6fr) minmax(0, 1fr) 14px; align-items: center; gap: 14px; padding: 16px 20px; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; list-style: none; overflow-wrap: anywhere }
+.supply-grid > :first-child { text-align: left }
+.supply-grid > span > small:not(.ops-meta) { display: none }
+.supply-header { padding-block: 12px; color: #53616c; background: #f7f9fa; font-size: 12px; font-weight: 600 }
+.supply-item { border-top: 1px solid #e8edf0 }
+.supply-item > summary::-webkit-details-marker { display: none }
+.supply-item > summary:hover, .supply-item[open] > summary { background: #fff9f4 }
+.supply-price { color: var(--commerce-ink); font-weight: 700 }
+.supply-name .ops-status { margin: 5px 4px 0 0 }
+.supply-toggle { justify-self: center; width: 8px; height: 8px; border: solid #67747e; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
+.supply-item[open] .supply-toggle { transform: rotate(225deg) }
+.supply-details { border-left: 3px solid var(--commerce-accent); padding: 0 12px 12px }
+.supply-details .ops-section-heading { padding-inline: 8px }
+.supply-details .ops-table { white-space: nowrap }
+.admin-commerce .supply-details .ops-table :is(th, td):nth-child(n+3) { text-align: right }
+.supply-current { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 13px 10px; background: #f7f9fa; font-size: 12px; overflow-wrap: anywhere }
+.supply-details a { margin-left: auto }
+@media (max-width: 1023px) {
+  .supply-header { display: none }
+  .supply-item > summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; text-align: left; padding: 16px; position: relative }
+  .supply-grid > span > small:not(.ops-meta) { display: block; margin-bottom: 3px; color: #64707c; font-weight: 400; font-size: 11px }
+  .supply-name { grid-column: 1/-1; padding-right: 20px; font-size: 14px }
+  .supply-toggle { position: absolute; right: 18px; top: 20px }
+  .supply-note { padding: 10px 14px }
+  .supply-details { padding: 0 6px 8px }
+}
+@media (max-width: 767px) {
+  .supply-report .ops-filter-strip { flex-wrap: nowrap; overflow-x: auto; gap: 4px }
+  .supply-report .ops-filter-chip { padding-inline: 8px; min-height: 38px; flex-shrink: 0 }
+  .supply-report .ops-period-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }
+  .supply-report .ops-period-row strong { grid-column: 1/-1 }
+  .supply-report .ops-period-row input { width: 100%; min-width: 0; padding-inline: 5px }
+  .supply-report .ops-sales-summary { display: grid; grid-template-columns: auto 1fr; column-gap: 12px }
+  .supply-report .ops-sales-summary > strong:last-child { grid-column: 1/-1 }
+  .supply-details .ops-table { display: block; white-space: normal; overflow-wrap: anywhere }
+  .supply-details thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .supply-details tbody { display: block }
+  .supply-details tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 10px 8px; gap: 8px 4px; border-top: 1px solid #e8edf0 }
+  .admin-commerce .supply-details .ops-table tbody tr td { text-align: left; border: 0; padding: 0 }
+  .supply-details td:nth-child(1) { grid-column: 1/3; font-size: 11px; color: #59626c }
+  .admin-commerce .supply-details .ops-table tbody tr td:nth-child(2) { grid-column: 3/5; text-align: right; font-weight: 600 }
+  .supply-details td:nth-child(3) { grid-area: 2/1/3/3; color: var(--commerce-ink) }
+  .admin-commerce .supply-details .ops-table tbody tr td:last-child { grid-area: 2/3/3/5; text-align: right }
+  .supply-details td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: #64707c }
+}

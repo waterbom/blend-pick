@@ -37,7 +37,8 @@ export default async function SanjipickProductSalesPage({ searchParams }: {
   if (site.key !== 'sanjipick') notFound();
 
   const raw = await searchParams;
-  const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+  const reportTime = new Date();
+  const today = reportTime.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
   const from = typeof raw.from === 'string' ? raw.from : today.slice(0, 8) + '01';
   const to = typeof raw.to === 'string' ? raw.to : today;
   const stage = ['all', 'selling', 'ready', 'closed'].includes(raw.stage || '') ? raw.stage : 'all';
@@ -71,7 +72,7 @@ export default async function SanjipickProductSalesPage({ searchParams }: {
     }
   }
 
-  const now = Date.now();
+  const now = reportTime.getTime();
   const rows = products.filter(p => {
     const productState = p.archived_at ? 'closed' : productStage(p, now);
     if (stage !== 'all' && productState !== stage) return false;
@@ -99,7 +100,9 @@ export default async function SanjipickProductSalesPage({ searchParams }: {
       <div><h1>상품별 판매실적</h1>
         <p>산지픽 · 판매 종료와 비전시 상품까지 주문 당시 결제 기준으로 조회합니다.</p>
       </div>
-      <div className="ops-heading-actions"><a className="ops-button ops-button-primary" href={"/api/admin/product-sales/export?" + new URLSearchParams({from,to}).toString()}>기간 전체 엑셀 다운로드</a><Link href="/admin/products?f=all" className="ops-text-button">상품 관리</Link></div>
+      <div className="ops-heading-actions">
+        <Link href="/admin/supply-prices" className="ops-button">상품별 공급가</Link>
+        <a className="ops-button ops-button-primary" href={"/api/admin/product-sales/export?" + new URLSearchParams({from,to}).toString()}>기간 전체 엑셀 다운로드</a><Link href="/admin/products?f=all" className="ops-text-button">상품 관리</Link></div>
     </header>
     <section className="ops-list-panel" aria-label="상품별 판매실적 검색">
       <form action="/admin/product-sales" className="ops-product-filters">
