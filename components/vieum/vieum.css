@@ -329,7 +329,7 @@
 .vu :is(.lm-result-link,.lm-result-help a){text-decoration:underline;text-underline-offset:4px}
 
 /* ── 넓은 화면 ── */
-@media (max-width:899px) and (max-height:720px){.vu-hero-photo{height:49%}.vu-hero-lines,.vu-hero-note{bottom:calc(49% + 16px)}}
+@media (max-width:899px) and (max-height:720px){.vu-hero-photo{height:49%}.vu-hero-stage::after{bottom:49%}.vu-hero-lines,.vu-hero-note{bottom:calc(49% + 16px)}}
 @media (min-width:600px){.vu-items ul{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:900px){
   .vu{--side:clamp(40px,4.6vw,88px)}
