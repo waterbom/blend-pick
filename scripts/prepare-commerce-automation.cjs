@@ -56,6 +56,9 @@ if (require.main === module) {
     const completion = await completeDec17Shipments(pool);
     console.log('DEC17_SHIPMENTS=' + JSON.stringify(completion));
     console.log('Commerce automation schema ready');
+    const { smsConfigured } = require('../lib/sms-provider.cjs');
+    await pool.query('SELECT order_id, site, status, attempts, next_attempt_at, updated_at FROM order_confirmation_sms LIMIT 0');
+    console.log('Order confirmation queue ready. SMS provider configured:', smsConfigured());
     console.log(result.alreadyApplied
       ? `Tracking history cleanup already applied: cutoff=${result.cutoff}`
       : `Tracking history cleanup complete: cutoff=${result.cutoff}; checks=${result.checks}; runs=${result.runs}`);

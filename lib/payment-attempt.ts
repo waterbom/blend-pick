@@ -111,6 +111,12 @@ async function finish(a: PaymentAttempt, method: string, approvedAt: string) {
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, [id, i.productId, i.optionId, i.productRef, i.name, i.optionLabel, i.unitPrice, i.quantity, i.supplyPrice, s.influencerId ? i.commissionRate : 0, i.taxType]);
             if (i.shipDate) await c.query("UPDATE order_items SET ship_date=$1,ship_slot_id=$2 WHERE id=$3",[i.shipDate,i.shipSlotId??null,line.rows[0].id]);
         }
+        // Atomically record the intent. The server worker can only see it after COMMIT.
+        if (['shop', 'campaign'].includes(s.orderType ?? 'shop') && !a.payment_key.startsWith('SIM_')
+            && process.env.TOSS_SECRET_KEY?.startsWith('live_')) {
+            await c.query(`INSERT INTO order_confirmation_sms(order_id,site) VALUES($1,$2)
+                ON CONFLICT(order_id) DO NOTHING`, [id, a.site]);
+        }
         if (s.userId && s.cartIds.length)
             await c.query('DELETE FROM cart WHERE id=ANY($1::uuid[]) AND user_id=$2 AND site=$3', [s.cartIds, s.userId, a.site]);
         await c.query("UPDATE payment_attempts SET status='completed',order_id=$2,provider_method=$3,lease_until=NULL,last_error=NULL,updated_at=NOW() WHERE payment_key=$1", [a.payment_key, id, method]);

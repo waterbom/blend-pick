@@ -18,6 +18,20 @@ CREATE TABLE IF NOT EXISTS payment_attempts (
  created_at timestamptz NOT NULL DEFAULT NOW(), updated_at timestamptz NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS payment_attempts_recovery_idx ON payment_attempts(site,status,updated_at);
+-- Only new, committed merchandise checkouts create a notification. Never backfill orders.
+CREATE TABLE IF NOT EXISTS order_confirmation_sms (
+ order_id uuid PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+ site text NOT NULL CHECK (site IN ('blendpick','sanjipick')),
+ status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sending','accepted','retry','review','skipped')),
+ attempts integer NOT NULL DEFAULT 0,
+ next_attempt_at timestamptz NOT NULL DEFAULT NOW(),
+ updated_at timestamptz NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS order_confirmation_sms_due ON order_confirmation_sms(next_attempt_at)
+ WHERE status IN ('pending','retry');
+CREATE INDEX IF NOT EXISTS order_confirmation_sms_inflight ON order_confirmation_sms(updated_at)
+ WHERE status='sending';
+
 -- Serialize product-code allocation in application transactions without renumbering existing products.
 
 ALTER TABLE payment_attempts ADD COLUMN IF NOT EXISTS rejection_code text;

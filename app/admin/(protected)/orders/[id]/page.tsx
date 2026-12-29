@@ -10,6 +10,15 @@ import { SITE_BADGE_CLS, siteLabel } from "@/lib/site-label";
 import type { SiteKey } from "@/lib/sites";
 import { formatPhone } from "@/lib/phone-format";
 
+const ORDER_SMS_LABEL: Record<string, string> = {
+  pending: '발송 대기',
+  sending: '발송 처리 중',
+  accepted: '발송사 접수',
+  retry: '재시도 대기',
+  review: '결과 확인 필요 · 솔라피 발송 내역을 확인해주세요',
+  skipped: '발송 대상 제외',
+};
+
 const STATUS_LABEL: Record<string, string> = {
   paid:               "신규주문",
   confirmed:          "주문확인",
@@ -56,6 +65,7 @@ async function getOrder(id: string) {
       o.tracking_company, o.tracking_number,
       o.dispatch_stop_confirmed_at, o.dispatch_stop_confirmed_by,
       o.paid_at, o.created_at,
+      (SELECT n.status FROM order_confirmation_sms n WHERE n.order_id=o.id AND n.site=$2) AS order_sms_status,
       json_agg(
         json_build_object(
           'id', oi.id,
@@ -147,6 +157,7 @@ export default async function OrderDetailPage({
         <Row label="주문일시" value={formatDateTime(order.created_at)} />
         <Row label="결제일시" value={formatDateTime(order.paid_at)} />
         <Row label="결제수단" value={paymentMethodLabel} />
+        {order.order_sms_status && <Row label="주문 완료 문자" value={ORDER_SMS_LABEL[order.order_sms_status]} />}
       </div>
 
       {/* 주문자 */}
