@@ -1,4 +1,4 @@
-name: Check final provider status for completed batch - read only
+name: Recheck remaining carrier receipt - no outbound SMS
 on:
   push:
     branches: [ops/confirmation-check-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check final provider status for completed batch - read only
+      - name: Recheck remaining carrier receipt - no outbound SMS
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -116,7 +116,12 @@ jobs:
                 if(!phones.has(p))phones.set(p,{to:p,orders:[]});
                 phones.get(p).orders.push(order);
               }
-              const history=await providerHistory('2026-12-29T02:54:49Z',[...phones.values()]);
+              let history;
+              for(let i=0;i<3;i++){
+                if(i)await new Promise(resolve=>setTimeout(resolve,30000));
+                history=await providerHistory('2026-12-29T02:54:49Z',[...phones.values()]);
+                if(!history.codes?.['3000']&&!history.codes?.['2000'])break;
+              }
               summary({history,matchedOrders:rows.filter(o=>o.sms==='accepted').length,excluded:rows.filter(o=>o.status==='cancelled'&&!o.sms).length,phones:phones.size});
             })().catch(e=>{summary({failed:e.code||'read'});process.exitCode=1;}).finally(()=>shop.end());
             CONFIRMATION_OPERATION
