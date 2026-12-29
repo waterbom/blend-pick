@@ -1,4 +1,4 @@
-name: Reconcile dedicated listings and checkout attribution - read only
+name: Cross-check recent campaign products and store listings - read only
 on:
   push:
     branches: [ops/confirmation-check-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Reconcile dedicated listings and checkout attribution - read only
+      - name: Cross-check recent campaign products and store listings - read only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -44,45 +44,24 @@ jobs:
               const partners=(await catalog.query('SELECT id,name FROM influencers')).rows.filter(p=>similar(p.name));
               const ids=partners.filter(p=>exact(p.name)).map(p=>p.id);
               if(ids.length!==1) throw Error('check partner');
-              const hist=(await shop.query(`SELECT DISTINCT product_name FROM order_items WHERE product_name IS NOT NULL`)).rows.filter(p=>similar(p.product_name)).map(p=>p.product_name);
-              const prods=(await shop.query(`SELECT id,name,influencer_id,category,is_visible,status,sale_start_at,sale_end_at,link_start_at,link_end_at FROM products_shop`)).rows.filter(p=>ids.includes(p.influencer_id)||similar(p.name));
-              const campaigns=(await catalog.query('select id,start_date,end_date from campaigns where influencer_id=$1',[ids[0]])).rows;
-              const avail=(await shop.query(`SELECT now() as now, max(paid_at) as last, max(paid_at) filter(where influencer_id::text=$1) as direct,
-                count(*) filter(where paid_at >= '2026-12-01T00:00:00+09:00' and order_type in ('campaign','shop'))::int>0 as recent
-                FROM orders`,ids)).rows[0];
-              const report={avail,campaigns:campaigns.map(c=>[c.start_date,c.end_date]).slice(0,10),hist:hist.slice(0,18),products:prods.map(p=>[p.name,p.category,p.status,ids.includes(p.influencer_id),p.is_visible,p.sale_start_at,p.sale_end_at,p.link_start_at,p.link_end_at])};
-              const {rows}=await shop.query(`SELECT o.site,to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') as day,
-                  o.status, n.status as sms, o.sales_channel, a.status AS payment,
-                  CASE WHEN o.influencer_id IS NULL THEN 'none' WHEN o.influencer_id::text=$1 THEN 'own' ELSE 'other' END AS source,
-                  o.campaign_id::text=ANY($4::text[]) AS campaign,
-                  (o.total_amount>0 AND o.payment_key<>'' AND left(o.payment_key,4)<>'SIM_' AND o.paid_at IS NOT NULL
-                  AND a.amount=o.total_amount AND a.status='completed' AND a.site=o.site
-                  AND NOT o.refund_amount_unresolved
-                  AND NOT EXISTS(SELECT 1 FROM refund_operations r WHERE r.order_id=o.id AND r.status<>'rejected')
-                  AND NOT EXISTS(SELECT 1 FROM order_refund_amounts r WHERE r.order_id=o.id AND r.amount>0)
-                  AND NOT EXISTS(SELECT 1 FROM order_returns r WHERE r.order_id=o.id AND r.status IN ('requested','collecting'))) AS verified,
-                  regexp_replace(o.buyer_phone,'[^0-9]','','g') AS phone,
-                  o.order_number ~ '^(BP|SJ)-[0-9]{8}-[A-F0-9]{12}$' AS valid_number,
-                  (select array_agg(distinct i.product_name) from order_items i WHERE i.order_id=o.id) AS products,
-                  o.link_start_at as opens,o.link_end_at as closes
-                  FROM orders o LEFT JOIN order_confirmation_sms n ON n.order_id=o.id
-                  LEFT JOIN payment_attempts a ON a.order_id=o.id AND a.payment_key=o.payment_key
-                  WHERE (o.influencer_id::text=$1 OR o.campaign_id::text=ANY($4::text[]) OR EXISTS (
-                    SELECT 1 FROM order_items i WHERE i.order_id=o.id AND (coalesce(i.product_ref,i.product_id)::text=ANY($2::text[]) OR i.product_name=ANY($3::text[]))))
-                  AND o.paid_at IS NOT NULL AND o.paid_at<'2026-12-29T11:47:00+09:00' AND o.order_type IN ('shop','campaign') ORDER BY o.paid_at DESC`,
-                  [ids[0],prods.map(p=>p.id),hist,campaigns.map(c=>c.id)]);
-              const groups=new Map(),phones=new Set();
-              for(const r of rows){
-                const key=[r.site,r.day,r.status,r.sms||'-',r.verified?'ok':r.payment||'other',r.source,r.sales_channel,r.campaign?'camp':'',r.products.join('|')].join('/');
-                if(!groups.has(key))groups.set(key,{total:0,phones:new Set(),invalid:0});
-                const g=groups.get(key);g.total++;
-                if (!/^010\d{8}$/.test(r.phone)||!r.valid_number)g.invalid++;
-                g.phones.add(r.phone);
-                if (r.verified && !r.sms && ['paid','confirmed','preparing','shipped','delivered'].includes(r.status)&&r.day>='2026-12-01')phones.add(r.phone);
-              }
-              report.groups=[...groups].slice(0,35).map(([k,g])=>[k,g.total,g.phones.size,g.invalid]);
-              report.buyers=phones.size;
-              report.periods=[...new Set(rows.slice(0,150).map(r=>JSON.stringify([r.opens,r.closes])))].slice(0,8);
+              const person=(await catalog.query('SELECT shop_managed FROM influencers WHERE id=$1',ids)).rows[0];
+              const campaigns=(await catalog.query(`SELECT c.id,c.product_id,p.name,c.start_date::text,c.end_date::text,c.is_archived,c.shop_managed FROM campaigns c LEFT JOIN products p ON p.id=c.product_id
+                WHERE c.influencer_id=$1 AND c.end_date >= '2026-11-01' AND c.start_date <= '2026-12-29' ORDER BY c.end_date DESC`,ids)).rows;
+              const records=(await shop.query(`SELECT DISTINCT ON (oi.product_name,o.site,coalesce(oi.product_ref,oi.product_id)) o.site,
+                 o.influencer_id::text as partner, o.sales_channel,
+                 to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','MM-DD') as last,
+                 coalesce(oi.product_ref,oi.product_id)::text AS pid, oi.product_name,
+                 p.name AS listing, p.influencer_id as assigned
+                 FROM orders o JOIN order_items oi ON o.id=oi.order_id LEFT JOIN products_shop p ON p.id=coalesce(oi.product_ref,oi.product_id)
+                 WHERE o.paid_at>='2026-12-01T00:00:00+09:00' AND o.paid_at<'2026-12-29T11:47:00+09:00'
+                 AND o.order_type in ('shop','campaign') AND o.payment_key<>'' AND left(o.payment_key,4)<>'SIM_'
+                 ORDER BY oi.product_name,o.site,coalesce(oi.product_ref,oi.product_id),o.paid_at DESC`)).rows;
+              const report={person,campaigns:campaigns.map(({id,product_id,...c})=>({...c,matches:records.filter(r=>r.pid===product_id||r.product_name===c.name).length})),
+                recent:records.filter(r=>r.last>='12-13'&& !/^\[(추가|설치비)/.test(r.product_name)).map(r=>[r.site,r.last,r.product_name?.slice(0,70),r.assigned?'dedicated':'-',r.partner?'tagged':'-',r.sales_channel]).slice(0,45)};
+              const shopMan=(await catalog.query('SELECT name,shop_managed FROM influencers WHERE shop_managed=true')).rows;
+              report.close=shopMan.map(p=>p.name).filter(n=>/부|끄|꾸|뿌|boo|bbu|buk|bugg/i.test(n));
+              const fromOrders=(await shop.query(`SELECT count(*)::int as purchased FROM orders o WHERE o.order_type IN ('shop','campaign') AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND coalesce(oi.product_ref,oi.product_id)::text=ANY($1::text[])) AND o.paid_at IS NOT NULL`,[campaigns.map(c=>c.product_id)])).rows[0];
+              report.fromOrders=fromOrders;
               summary(report);
             })().catch(e=>{summary({error:e.code||'query',position:e.position});process.exitCode=1;}).finally(()=>Promise.all([shop.end(),catalog.end()]));
             CONFIRMATION_OPERATION
