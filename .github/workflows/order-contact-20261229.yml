@@ -1,4 +1,4 @@
-name: Prepare temporary key for confidential order search
+name: Verify alternate mobile prefix in both storefronts - read only
 on:
   push:
     branches: [ops/order-contact-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Prepare temporary key for confidential order search
+      - name: Verify alternate mobile prefix in both storefronts - read only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -28,12 +28,56 @@ jobs:
              const data=Buffer.from(JSON.stringify(info));
              for(let pos=0;pos<data.length;pos+=285)console.log('CONTACT_RESULT='+crypto.publicEncrypt({key,oaepHash:'sha256'},data.subarray(pos,pos+285)).toString('base64'));
             }
+            if(!valid())process.exit(1);
+            const {name,phone,product}=JSON.parse(crypto.privateDecrypt({key:fs.readFileSync(keyfile),oaepHash:'sha256'},Buffer.from('LVKPuoKSK04WPBJ+nEVSIyeZ2pWI5rlQa7Kmv65xg1SZ8L/invAwYzVsqrtgZ97OFpDfQhUdVqEiwGrXUh8ALFLL/kU8ddejsPP38rtWKepwk+mkW1WRryjf0ioQoBdMd9RWgHvikHKIftMnjl9VrSIJwANZIXi6m3yBqXWU1XJMcWjJqSH0EXqFO9JzQt2ezlYHHJ4rD3FxMu/dYS6n3mABs4NUCQijKREp5+oNKBGOwTlCvj0r/nGDLgI+Kl2j9D9KKLDCCwru1qe+cabAcqJx8uyijrCAr+hOPuEeGO9gSn9++1kDKrMOvlSBpbeFPPtAWNFubKDX3WTPOiOjJIYZsNk17hCbS7MkvXjhAu8UEnVj9BTre117WLOwP0tLjdRQmN+Ugft0o9va28m0KFcZzy6szsTYu7Hz4EJF2RzYzlXqpNenNP82ClDm/NFoG2H9B+py/HfPRjSC1fEn1e941F8FOK9Lmm5NQ5eG4KYkXfkxiIpqoFJrBLunm/VO','base64')).toString());
+            if(!/^010\d{8}$/.test(phone)||!name||!product)throw Error('invalid');
+            require('@next/env').loadEnvConfig(process.cwd(),false);
+            const {Pool}=require('pg');
+            const pool=new Pool({connectionString:process.env.SHOP_DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:6000,options:'-c statement_timeout=10000 -c lock_timeout=4000'});
+            const digits=s=>String(s||'').replace(/\D/g,'');
+            const sameName=s=>String(s||'').normalize('NFC').replace(/\s/g,'')===name;
+            const binding=row=>crypto.createHash('sha256').update(JSON.stringify([row.id,row.order_number,row.buyer_name,row.buyer_phone,row.recipient_name,row.recipient_phone,row.user_id])).digest('hex');
 
-            if(valid()){
-             if (!fs.existsSync(keyfile)){
-               const pair=crypto.generateKeyPairSync('rsa',{modulusLength:3072});
-               fs.writeFileSync(keyfile,pair.privateKey.export({format:'pem',type:'pkcs8'}),{mode:0o600,flag:'wx'});
-             }
-             report({publicKey:crypto.createPublicKey(fs.readFileSync(keyfile)).export({format:'der',type:'spki'}).toString('base64')});
-            }
+            const normalize=s=>String(s||'').normalize('NFKC').replace(/[^가-힣A-Za-z0-9]/g,'');
+
+            const typo='019'+phone.slice(3);
+            const normalized=p=>digits(p).replace(/^(?:0082|82)0?(1\d{8,9})$/,'0$1').replace(/^(1\d{8,9})$/,'0$1');
+            const prefix=p=>normalized(p).startsWith('019');
+            const tail=p=>normalized(p).slice(3)===phone.slice(3);
+            const scrubs=s=>(s||'').normalize('NFKC').replace(/[^가-힣A-Za-z0-9]/g,'');
+            const initial=s=>typeof s==='string'&&/^[가-힣]{2,5}$/.test(s)?s[0]+'*'.repeat(s.length-1):undefined;
+            (async()=>{
+             const db=await pool.connect();
+             try{
+               await db.query('BEGIN READ ONLY');
+               const args=[name,phone.slice(3),product];
+               const filter=`WHERE regexp_replace(buyer_name,'[[:space:]]','','g') LIKE '%'||$1||'%'
+                  OR regexp_replace(recipient_name,'[[:space:]]','','g') LIKE '%'||$1||'%'
+                  OR regexp_replace(buyer_phone,'[^0-9]','','g') ~ '^(00)?(82)?0?19'
+                  OR regexp_replace(recipient_phone,'[^0-9]','','g') ~ '^(00)?(82)?0?19'
+                  OR right(regexp_replace(buyer_phone,'[^0-9]','','g'),8)=$2
+                  OR right(regexp_replace(recipient_phone,'[^0-9]','','g'),8)=$2`;
+               const rows=(await db.query(`SELECT o.site,o.order_type,o.status,o.buyer_name,o.recipient_name,o.buyer_phone,o.recipient_phone,
+                to_char(coalesce(o.paid_at,o.created_at) AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') as day,
+                EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.product_name=$3) AS sale
+                FROM orders o `+filter,args)).rows;
+               const more=(await db.query(`SELECT * FROM (
+               SELECT site, 'payment' as source,snapshot->>'buyerName' AS buyer_name, snapshot->>'buyerPhone' AS buyer_phone, snapshot->>'recipientName' AS recipient_name, snapshot->>'recipientPhone' AS recipient_phone FROM payment_attempts
+               UNION ALL SELECT 'blendpick','dangung',buyer_name,buyer_phone,NULL,NULL FROM dangung_reservations
+               UNION ALL SELECT 'blendpick','party',buyer_name,buyer_phone,NULL,NULL FROM dangung_party_reservations
+               UNION ALL SELECT 'blendpick','limen',guest_name,guest_phone,NULL,NULL FROM jshouse_bookings) other `+filter,args.slice(0,2))).rows;
+               await db.query('COMMIT');
+               const named=r=>[r.buyer_name,r.recipient_name].some(s=>scrubs(s).includes(name));
+               const prefixed=r=>[r.buyer_phone,r.recipient_phone].some(prefix);
+               const target=r=>[r.buyer_phone,r.recipient_phone].some(p=>normalized(p)===typo);
+               const reportRow=r=>({site:r.site,status:r.status,day:r.day,buyer:sameName(r.buyer_name),recipient:sameName(r.recipient_name),
+                 buyer019:prefix(r.buyer_phone),recipient019:prefix(r.recipient_phone),buyerMatch:normalized(r.buyer_phone)===typo,recipientMatch:normalized(r.recipient_phone)===typo,sale:r.sale});
+               report({valid:typo.length===11,prefixOrders:rows.filter(prefixed).length,
+                 byName:rows.filter(named).map(r=>({...reportRow(r),first3:normalized(r.buyer_phone).slice(0,3)})),
+                 exact019:rows.filter(target).map(r=>({...reportRow(r),masked:initial(r.buyer_name)})),
+                 sameLastEight:rows.filter(r=>[r.buyer_phone,r.recipient_phone].some(tail)).length,
+                 sale019:rows.filter(r=>r.sale&&prefixed(r)).map(r=>({...reportRow(r),given:[r.buyer_name,r.recipient_name].some(s=>scrubs(s).endsWith(name.slice(1))),last4:[r.buyer_phone,r.recipient_phone].some(p=>normalized(p).endsWith(phone.slice(-4)))})),
+                 extra:more.filter(r=>target(r)||named(r)&&prefixed(r)).map(r=>({source:r.source,site:r.site,target:target(r),name:named(r)}))});
+             }finally{db.release();}
+            })().catch(e=>{report({error:e.code||'search'});process.exitCode=1;}).finally(()=>pool.end());
             ORDER_CONTACT
