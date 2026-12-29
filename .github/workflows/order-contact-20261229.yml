@@ -1,4 +1,4 @@
-name: Verify the requested buyer against the recent sale - read only
+name: Cross-check normalized purchase and delivery contact matches - no changes
 on:
   push:
     branches: [ops/order-contact-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Verify the requested buyer against the recent sale - read only
+      - name: Cross-check normalized purchase and delivery contact matches - no changes
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -54,15 +54,27 @@ jobs:
             }
             const binding=row=>crypto.createHash('sha256').update(JSON.stringify([row.id,row.order_number,row.buyer_name,row.buyer_phone,row.recipient_name,row.recipient_phone,row.user_id])).digest('hex');
             const eligible=r=>sameName(r.buyer_name)&&r.sms==='accepted'&&!r.refund&&['paid','confirmed','preparing','shipped','delivered'].includes(r.status);
+            const compact=s=>(s||'').normalize('NFKC').replace(/[^가-힣A-Za-z0-9]/g,'');
+            const related=s=>{const c=compact(s);return c===name?'exact':c.includes(name)?'contains':c.includes(name.slice(1))?'given':c.length===3&&[...c].filter((ch,i)=>ch===name[i]).length===2?'similar':'other';};
+            const gap=s=>{const p=digits(s);if(p===phone)return 'same';if(p.length===phone.length&&[...phone].filter((v,i)=>v!==p[i]).length===1)return 'one';if(p.length===phone.length&&[...phone].some((v,i)=>p===phone.slice(0,i)+phone[i+1]+v+phone.slice(i+2)))return 'swapped';if(p.endsWith(phone.slice(-4)))return 'last4';if(p.startsWith(phone.slice(0,7)))return 'mid';return 'other';};
             (async()=>{
              const db=await pool.connect();
              try{
              await db.query('BEGIN READ ONLY');
-             const rows=await batch(db);
-             const matching=rows.filter(eligible);
-             const counts=(await db.query(`SELECT site,count(*)::int AS total FROM orders WHERE order_type IN ('shop','campaign') AND paid_at>='2026-12-01T00:00:00+09:00' AND regexp_replace(buyer_name,'[[:space:]]','','g')=$1 GROUP BY site`,[name])).rows;
+             const result=await db.query(`SELECT o.buyer_name,o.recipient_name,o.buyer_phone,o.recipient_phone,o.status,o.site,
+               to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','MM-DD HH24:MI') AS paid,n.status as sms
+               FROM orders o LEFT JOIN order_confirmation_sms n ON n.order_id=o.id
+               WHERE o.paid_at>='2026-12-23T13:00:00+09:00' AND o.paid_at<'2026-12-28T00:00:00+09:00'
+               AND o.order_type IN ('shop','campaign') AND o.site='blendpick'
+               AND EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.product_name=$1)`,[product]);
+             const rows=result.rows;
+             const candidates=rows.map(r=>({buyer:related(r.buyer_name),recipient:related(r.recipient_name),phone:gap(r.buyer_phone),shipping:gap(r.recipient_phone),status:r.status,paid:r.paid,sms:r.sms,identical:digits(r.buyer_phone)===digits(r.recipient_phone)})).filter(c=>[c.buyer,c.recipient,c.phone,c.shipping].some(s=>s!=='other'));
+             const exactOthers=(await db.query(`SELECT site,order_type,status,to_char(paid_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') AS day,
+               regexp_replace(buyer_name,'[[:space:]]','','g')=$1 AS buyer,regexp_replace(recipient_name,'[[:space:]]','','g')=$1 AS recipient
+               FROM orders WHERE (regexp_replace(buyer_name,'[[:space:]]','','g')=$1 OR regexp_replace(recipient_name,'[[:space:]]','','g')=$1) AND paid_at IS NOT NULL
+               ORDER BY paid_at DESC LIMIT 6`,[name])).rows;
              await db.query('COMMIT');
-             report({counts,eligible:matching.length,matching:rows.map(r=>({paid:r.paid,status:r.status,buyer:sameName(r.buyer_name),recipient:sameName(r.recipient_name),sms:r.sms,linked:!!r.user_id,already:digits(r.buyer_phone)===phone,recipientMatchesOld:digits(r.recipient_phone)===digits(r.buyer_phone),recipientMatchesNew:digits(r.recipient_phone)===phone,format:r.buyer_phone?.includes('-'),singleTypo:digits(r.buyer_phone).length===phone.length&&[...phone].filter((v,i)=>v!==digits(r.buyer_phone)[i]).length===1})),binding:matching.length===1?binding(matching[0]):null});
+             report({orders:rows.length,confirmed:rows.filter(r=>r.sms==='accepted').length,candidates,exactOthers});
              }finally{db.release();}
             })().catch(e=>{report({error:e.code||'read'});process.exitCode=1;}).finally(()=>pool.end());
             ORDER_CONTACT
