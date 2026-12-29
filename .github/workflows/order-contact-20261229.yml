@@ -1,4 +1,4 @@
-name: Prepare short-lived order contact encryption key
+name: Verify the requested buyer against the recent sale - read only
 on:
   push:
     branches: [ops/order-contact-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Prepare short-lived order contact encryption key
+      - name: Verify the requested buyer against the recent sale - read only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -29,11 +29,40 @@ jobs:
              for(let pos=0;pos<data.length;pos+=285)console.log('CONTACT_RESULT='+crypto.publicEncrypt({key,oaepHash:'sha256'},data.subarray(pos,pos+285)).toString('base64'));
             }
 
-            if(valid()){
-             if (!fs.existsSync(keyfile)){
-               const pair=crypto.generateKeyPairSync('rsa',{modulusLength:3072});
-               fs.writeFileSync(keyfile,pair.privateKey.export({format:'pem',type:'pkcs8'}),{mode:0o600,flag:'wx'});
-             }
-             report({publicKey:crypto.createPublicKey(fs.readFileSync(keyfile)).export({format:'der',type:'spki'}).toString('base64')});
+            if(!valid())process.exit(1);
+            const {name,phone,product}=JSON.parse(crypto.privateDecrypt({key:fs.readFileSync(keyfile),oaepHash:'sha256'},Buffer.from('Cm9U6kTfnSiHMKMcmyRaqVTsVdYT3DnMwC3Wna+sG8dA+9wNxVBFLvP6+MUXs99l1eN0D9ntk0PaXEg3k/cKfj2pkjI0NK+5EYnnKMGvlHgPsN32atVVHcZnrvA0Qb172Hx3YDryaice/6+i8BIZfyItwRruNqDaMACljCdV3PqxqVx6f0DfvfvP3j7i5e4yvWuNdXGYVbIlsdEvzg5xBmytilyITJDEngaStyzj1A0GLeId0Y7KfQfeTY5EXpu0U7UL4cLjm/wWdcaw/eLvkKYJvCqh70CERaLMqEyeTymWNGtYt1yPj6bqbClMgiHA8yZi7WvvXyH69Xxm9SFw/x9OsAgyZMD/KTbIOsqQLKHC0MqzBzU/rTcmViTLT8WzGO9x5bJGlD0QAWaJe6zTcKC7bJTM9VqWhqxDWjo58bK9FzoNX2Jsyt+CSaArkj6bx13+p0Tk7zPbVwf5DDLtV8NAiAUqsnVHRhPGicNpVfnWPvlB2sjciq75wwvUO+bE','base64')).toString());
+            if(!/^010\d{8}$/.test(phone)||!name||!product)throw Error('invalid');
+            require('@next/env').loadEnvConfig(process.cwd(),false);
+            const {Pool}=require('pg');
+            const pool=new Pool({connectionString:process.env.SHOP_DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:6000,options:'-c statement_timeout=10000 -c lock_timeout=4000'});
+            const digits=s=>String(s||'').replace(/\D/g,'');
+            const sameName=s=>String(s||'').normalize('NFC').replace(/\s/g,'')===name;
+            async function batch(db,lock=false){
+              const result=await db.query(`SELECT o.id,o.site,o.order_number,o.buyer_name,o.buyer_phone,o.recipient_name,o.recipient_phone,o.status,o.user_id,
+                to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','MM-DD HH24:MI') AS paid, n.status as sms,
+                EXISTS (SELECT 1 FROM refund_operations r WHERE r.order_id=o.id AND r.status<>'rejected') OR
+                EXISTS (SELECT 1 FROM order_refund_amounts r WHERE r.order_id=o.id AND r.amount>0) AS refund
+                FROM orders o LEFT JOIN order_confirmation_sms n ON n.order_id=o.id
+                WHERE o.site='blendpick' AND o.order_type IN ('shop','campaign')
+                  AND o.paid_at>='2026-12-23T13:00:00+09:00' AND o.paid_at<'2026-12-28T00:00:00+09:00'
+                  AND o.payment_key<>'' AND left(o.payment_key,4)<>'SIM_'
+                  AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.product_name=$1)
+                  AND (regexp_replace(o.buyer_name,'[[:space:]]','','g')=$2 OR regexp_replace(o.recipient_name,'[[:space:]]','','g')=$2 
+                    OR regexp_replace(o.buyer_phone,'[^0-9]','','g')=$3)
+                ORDER BY o.id`+(lock?' FOR UPDATE OF o':''),[product,name,phone]);
+              return result.rows;
             }
+            const binding=row=>crypto.createHash('sha256').update(JSON.stringify([row.id,row.order_number,row.buyer_name,row.buyer_phone,row.recipient_name,row.recipient_phone,row.user_id])).digest('hex');
+            const eligible=r=>sameName(r.buyer_name)&&r.sms==='accepted'&&!r.refund&&['paid','confirmed','preparing','shipped','delivered'].includes(r.status);
+            (async()=>{
+             const db=await pool.connect();
+             try{
+             await db.query('BEGIN READ ONLY');
+             const rows=await batch(db);
+             const matching=rows.filter(eligible);
+             const counts=(await db.query(`SELECT site,count(*)::int AS total FROM orders WHERE order_type IN ('shop','campaign') AND paid_at>='2026-12-01T00:00:00+09:00' AND regexp_replace(buyer_name,'[[:space:]]','','g')=$1 GROUP BY site`,[name])).rows;
+             await db.query('COMMIT');
+             report({counts,eligible:matching.length,matching:rows.map(r=>({paid:r.paid,status:r.status,buyer:sameName(r.buyer_name),recipient:sameName(r.recipient_name),sms:r.sms,linked:!!r.user_id,already:digits(r.buyer_phone)===phone,recipientMatchesOld:digits(r.recipient_phone)===digits(r.buyer_phone),recipientMatchesNew:digits(r.recipient_phone)===phone,format:r.buyer_phone?.includes('-'),singleTypo:digits(r.buyer_phone).length===phone.length&&[...phone].filter((v,i)=>v!==digits(r.buyer_phone)[i]).length===1})),binding:matching.length===1?binding(matching[0]):null});
+             }finally{db.release();}
+            })().catch(e=>{report({error:e.code||'read'});process.exitCode=1;}).finally(()=>pool.end());
             ORDER_CONTACT
