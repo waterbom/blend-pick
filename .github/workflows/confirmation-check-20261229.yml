@@ -1,4 +1,4 @@
-name: One-time order confirmation delivery
+name: Check final provider status for completed batch - read only
 on:
   push:
     branches: [ops/confirmation-check-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: One-time order confirmation delivery
+      - name: Check final provider status for completed batch - read only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -37,7 +37,7 @@ jobs:
             const similar = name => Array.from(compact(name)).some((_,i)=>exact(compact(name).slice(i,i+2)));
             require('@next/env').loadEnvConfig(process.cwd(),false);
             const {Pool}=require('pg');
-            const shop=new Pool({connectionString:process.env.SHOP_DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:5000,options:'-c statement_timeout=15000'});
+            const shop=new Pool({connectionString:process.env.SHOP_DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:5000,options:'-c default_transaction_read_only=on -c statement_timeout=15000'});
             const listing='[cute_booqoo x 모크] 겹겹이모찌 초코 & 말차';
             const until='2026-12-29T11:46:57+09:00';
             const buyer = phone => String(phone||'').replace(/\D/g,'');
@@ -77,40 +77,7 @@ jobs:
               return groups;
             }
             const start='2026-12-23T13:00:00+09:00';
-            const end='2026-12-28T00:00:00+09:00';
-            const prefix='*문자 시스템 오류로 주문완료 문자를 받지 못하신 분들을 위해서 재발송된 문자입니다*';
             const subject='주문 완료';
-            const amount=r=>Number(r.total_amount).toLocaleString('ko-KR')+'원';
-            function format(orders) {
-              const lines=[prefix,'','[블랜드픽] 주문 완료','','주문하신 상품의 결제가 완료되었습니다.'];
-              if(orders.length>1)lines.push('주문 '+orders.length+'건을 한 통에 안내드립니다.');
-              for(const [index,order] of orders.entries()) {
-                const items=order.items.filter(i=>i.name===listing);
-                const qty=items.reduce((n,i)=>n+i.quantity,0);
-                const option=items.length===1&&items[0].optionLabel ? items[0].optionLabel.replace(/[^가-힣A-Za-z0-9 .,()[\]+/%&_-]/gu,' ').replace(/\s+/g,' ').trim().slice(0,60) : '';
-                lines.push('');
-                if(orders.length>1)lines.push('['+(index+1)+'/'+orders.length+']');
-                lines.push('주문번호 '+order.order_number,
-                  '상품 '+listing+(option?' / '+option:'')+' '+qty+'개',
-                  '결제금액 '+amount(order),'','주문·배송 조회',
-                  'https://shop.blendpunch.com/orders/delivery?order='+order.order_number);
-              }
-              return lines.join('\n');
-            }
-            function plan(rows) {
-              const targets=[];
-              for(const [to,orders] of grouped(rows)) {
-                const text=format(orders);
-                if(orders.some(o=>o.attributed||o.site!=='blendpick'||o.names!==1||!o.items.every(i=>i.name===listing&&Number.isSafeInteger(i.quantity)&&i.quantity>0)
-                  ||!Number.isSafeInteger(Number(o.total_amount))||o.paid_at<new Date(start)||o.paid_at>=new Date(end))
-                  ||!text.startsWith(prefix+'\n\n[블랜드픽]')||Buffer.byteLength(text)>1850||text.split('https://').length!==orders.length+1)throw Error('template');
-                targets.push({to,orders,text});
-              }
-              return targets;
-            }
-            function fingerprint(targets) {
-              return hash(JSON.stringify(targets.map(g=>[g.to,g.orders.map(o=>o.id),g.text])));
-            }
             async function providerHistory(since,targets) {
               const {SOLAPI_API_KEY:key,SOLAPI_API_SECRET:secret}=process.env;
               const matched=new Map(),codes={};
@@ -139,71 +106,17 @@ jobs:
               } while(startKey);
               return {found:matched.size,unique:new Set(matched.values()).size,codes};
             }
-            const expected='c06bfb7f2b56b47c34af21624b30eab2e7d59999afe57cc70bfbe821d7c7e2a9';
-            const lockKey='confirmations-20261229-'+expected.slice(0,16);
-            const {sendSMS,smsConfigured}=require('./lib/sms-provider.cjs');
-            const pause=ms=>new Promise(done=>setTimeout(done,ms));
-            const beforeDeadline=()=> Date.now()>=Date.parse('2026-12-29T11:46:57+09:00')&&Date.now()<Date.parse('2026-12-29T12:30:00+09:00');
-            async function reserve(db,group) {
-              await db.query('BEGIN');
-              try {
-                const ids=group.orders.map(o=>o.id);
-                await db.query('SELECT id FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids]);
-                const rows=await getOrders(db,start);
-                const current=plan(rows.filter(o=>ids.includes(o.id)));
-                if(fingerprint(current)!==fingerprint([group])) {
-                  await db.query('ROLLBACK');
-                  return false;
-                }
-                const saved=await db.query(`INSERT INTO order_confirmation_sms(order_id,site,status,attempts)
-                  SELECT id,site,'sending',1 FROM orders WHERE id=ANY($1::uuid[]) AND site='blendpick'
-                  ON CONFLICT(order_id) DO NOTHING`,[ids]);
-                if(saved.rowCount!==ids.length) {
-                  await db.query('ROLLBACK');
-                  return false;
-                }
-                await db.query('COMMIT');
-                return true;
-              } catch (error) {
-                await db.query('ROLLBACK');
-                throw error;
+            (async()=>{
+              if(Date.now()>=Date.parse('2026-12-30T00:00:00+09:00'))return;
+              const rows=await getOrders(shop,start);
+              const phones=new Map();
+              for(const order of rows) {
+                if(order.sms!=='accepted')continue;
+                const p=buyer(order.buyer_phone);
+                if(!phones.has(p))phones.set(p,{to:p,orders:[]});
+                phones.get(p).orders.push(order);
               }
-            }
-            async function run(){
-              if(!beforeDeadline()||!process.env.TOSS_SECRET_KEY?.startsWith('live_')||!smsConfigured())return summary({stopped:'config'});
-              const targets=plan(await getOrders(shop,start));
-              if(!targets.length||fingerprint(targets)!==expected)return summary({stopped:'set changed or previously handled'});
-              const prior=await providerHistory(start,targets);
-              if(prior.found!==0)return summary({stopped:'provider history',prior});
-              const started=new Date(Date.now()-30000).toISOString();
-              const gate=await shop.query(`INSERT INTO commerce_data_migrations(key,details)
-                VALUES($1,$2::jsonb) ON CONFLICT(key) DO NOTHING`,[lockKey,JSON.stringify({started,operation:'one-time-order-notifications'})]);
-              if(gate.rowCount!==1)return summary({stopped:'recorded'});
-              const counts={started,attempted:0,accepted:0,acceptedOrders:0,review:0,skipped:0};
-              const db=await shop.connect();
-              try {
-                for(const group of targets) {
-                  if(!beforeDeadline()||counts.review>=2)break;
-                  if(!await reserve(db,group)) {counts.skipped++;continue;}
-                  counts.attempted++;
-                  let result;
-                  try {result=await sendSMS(group.to,group.text,subject,true);}catch {result={ok:false};}
-                  if(result.ok){counts.accepted++;counts.acceptedOrders+=group.orders.length;}else counts.review++;
-                  const saved=await db.query(`UPDATE order_confirmation_sms SET status=$2,updated_at=now()
-                    WHERE order_id=ANY($1::uuid[]) AND status='sending' AND site='blendpick'`,
-                    [group.orders.map(o=>o.id),result.ok?'accepted':'review']);
-                  if(saved.rowCount!==group.orders.length)throw Error('status');
-                  await pause(230);
-                }
-                counts.unattempted=targets.length-counts.attempted-counts.skipped;
-                await db.query('UPDATE commerce_data_migrations SET details=details||$2::jsonb,completed_at=now() WHERE key=$1',[lockKey,JSON.stringify(counts)]);
-                const rows=await getOrders(db,start);
-                counts.persisted=rows.filter(o=>o.sms==='accepted').length;
-                counts.cancelledNotSent=rows.filter(o=>o.status==='cancelled'&&!o.sms).length;
-              } finally {db.release();}
-              await pause(3500);
-              try {counts.delivery=await providerHistory(started,targets);}catch {counts.delivery={failed:'read'};}
-              summary(counts);
-            }
-            run().catch(e=>{summary({error:e.code||'operation'});process.exitCode=1;}).finally(()=>shop.end());
+              const history=await providerHistory('2026-12-29T02:54:49Z',[...phones.values()]);
+              summary({history,matchedOrders:rows.filter(o=>o.sms==='accepted').length,excluded:rows.filter(o=>o.status==='cancelled'&&!o.sms).length,phones:phones.size});
+            })().catch(e=>{summary({failed:e.code||'read'});process.exitCode=1;}).finally(()=>shop.end());
             CONFIRMATION_OPERATION
