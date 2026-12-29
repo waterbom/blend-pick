@@ -1,4 +1,4 @@
-name: Review missing confirmations - counts only
+name: Reconcile dedicated listings and checkout attribution - read only
 on:
   push:
     branches: [ops/confirmation-check-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Review missing confirmations - counts only
+      - name: Reconcile dedicated listings and checkout attribution - read only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -42,37 +42,45 @@ jobs:
             (async()=>{
               if (Date.now()>Date.parse('2026-12-30T00:00:00+09:00')) return;
               const partners=(await catalog.query('SELECT id,name FROM influencers')).rows.filter(p=>similar(p.name));
-              const snapshots=(await shop.query(`SELECT DISTINCT influencer_id as id,influencer_name as name FROM orders
-                WHERE paid_at >= '2026-12-01T00:00:00+09:00' AND order_type IN ('shop','campaign') AND influencer_name IS NOT NULL`)).rows.filter(p=>similar(p.name));
-              const ids=[...new Set([...partners,...snapshots].map(p=>p.id).filter(Boolean))];
-              const names=[...new Set([...partners,...snapshots].map(p=>p.name))];
-              const report={partners:partners.map(p=>[ids.indexOf(p.id),exact(p.name),p.name]), snapshots:snapshots.map(p=>[ids.indexOf(p.id),exact(p.name),p.name])};
-              const {rows}=await shop.query(`SELECT o.influencer_id, o.site, to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','MM-DD') AS day,
-                o.status, n.status as sms, a.status AS payment,
-                (o.total_amount>0 AND o.payment_key<>'' AND left(o.payment_key,4)<>'SIM_' AND o.paid_at IS NOT NULL
-                AND a.amount=o.total_amount AND a.status='completed' AND a.site=o.site
-                AND NOT EXISTS(SELECT 1 FROM refund_operations r WHERE r.order_id=o.id AND r.status<>'rejected')
-                AND NOT EXISTS(SELECT 1 FROM order_refund_amounts r WHERE r.order_id=o.id AND r.amount>0)
-                AND NOT EXISTS(SELECT 1 FROM order_returns r WHERE r.order_id=o.id AND r.status IN ('requested','collecting'))) AS verified,
-                regexp_replace(o.buyer_phone,'[^0-9]','','g') AS phone,
-                o.order_number ~ '^(BP|SJ)-[0-9]{8}-[A-F0-9]{12}$' AS valid_number,
-                (select string_agg(distinct coalesce(i.product_ref::text,i.product_id::text), ',') from order_items i WHERE i.order_id=o.id) AS products,
-                o.link_start_at as opens,o.link_end_at as closes
-                FROM orders o LEFT JOIN order_confirmation_sms n ON n.order_id=o.id
-                LEFT JOIN payment_attempts a ON a.order_id=o.id AND a.payment_key=o.payment_key
-                WHERE (o.influencer_id=ANY($1::uuid[]) OR o.influencer_name=ANY($2::text[])) AND o.paid_at>='2026-12-01T00:00:00+09:00'
-                AND o.paid_at<'2026-12-29T11:47:00+09:00' AND o.order_type IN ('shop','campaign') ORDER BY o.paid_at DESC`,[ids,names]);
-              const groups=new Map(),products=new Map(),phones=new Set();
+              const ids=partners.filter(p=>exact(p.name)).map(p=>p.id);
+              if(ids.length!==1) throw Error('check partner');
+              const hist=(await shop.query(`SELECT DISTINCT product_name FROM order_items WHERE product_name IS NOT NULL`)).rows.filter(p=>similar(p.product_name)).map(p=>p.product_name);
+              const prods=(await shop.query(`SELECT id,name,influencer_id,category,is_visible,status,sale_start_at,sale_end_at,link_start_at,link_end_at FROM products_shop`)).rows.filter(p=>ids.includes(p.influencer_id)||similar(p.name));
+              const campaigns=(await catalog.query('select id,start_date,end_date from campaigns where influencer_id=$1',[ids[0]])).rows;
+              const avail=(await shop.query(`SELECT now() as now, max(paid_at) as last, max(paid_at) filter(where influencer_id::text=$1) as direct,
+                count(*) filter(where paid_at >= '2026-12-01T00:00:00+09:00' and order_type in ('campaign','shop'))::int>0 as recent
+                FROM orders`,ids)).rows[0];
+              const report={avail,campaigns:campaigns.map(c=>[c.start_date,c.end_date]).slice(0,10),hist:hist.slice(0,18),products:prods.map(p=>[p.name,p.category,p.status,ids.includes(p.influencer_id),p.is_visible,p.sale_start_at,p.sale_end_at,p.link_start_at,p.link_end_at])};
+              const {rows}=await shop.query(`SELECT o.site,to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') as day,
+                  o.status, n.status as sms, o.sales_channel, a.status AS payment,
+                  CASE WHEN o.influencer_id IS NULL THEN 'none' WHEN o.influencer_id::text=$1 THEN 'own' ELSE 'other' END AS source,
+                  o.campaign_id::text=ANY($4::text[]) AS campaign,
+                  (o.total_amount>0 AND o.payment_key<>'' AND left(o.payment_key,4)<>'SIM_' AND o.paid_at IS NOT NULL
+                  AND a.amount=o.total_amount AND a.status='completed' AND a.site=o.site
+                  AND NOT o.refund_amount_unresolved
+                  AND NOT EXISTS(SELECT 1 FROM refund_operations r WHERE r.order_id=o.id AND r.status<>'rejected')
+                  AND NOT EXISTS(SELECT 1 FROM order_refund_amounts r WHERE r.order_id=o.id AND r.amount>0)
+                  AND NOT EXISTS(SELECT 1 FROM order_returns r WHERE r.order_id=o.id AND r.status IN ('requested','collecting'))) AS verified,
+                  regexp_replace(o.buyer_phone,'[^0-9]','','g') AS phone,
+                  o.order_number ~ '^(BP|SJ)-[0-9]{8}-[A-F0-9]{12}$' AS valid_number,
+                  (select array_agg(distinct i.product_name) from order_items i WHERE i.order_id=o.id) AS products,
+                  o.link_start_at as opens,o.link_end_at as closes
+                  FROM orders o LEFT JOIN order_confirmation_sms n ON n.order_id=o.id
+                  LEFT JOIN payment_attempts a ON a.order_id=o.id AND a.payment_key=o.payment_key
+                  WHERE (o.influencer_id::text=$1 OR o.campaign_id::text=ANY($4::text[]) OR EXISTS (
+                    SELECT 1 FROM order_items i WHERE i.order_id=o.id AND (coalesce(i.product_ref,i.product_id)::text=ANY($2::text[]) OR i.product_name=ANY($3::text[]))))
+                  AND o.paid_at IS NOT NULL AND o.paid_at<'2026-12-29T11:47:00+09:00' AND o.order_type IN ('shop','campaign') ORDER BY o.paid_at DESC`,
+                  [ids[0],prods.map(p=>p.id),hist,campaigns.map(c=>c.id)]);
+              const groups=new Map(),phones=new Set();
               for(const r of rows){
-                if(!products.has(r.products))products.set(r.products,products.size);
-                const key=[ids.indexOf(r.influencer_id),r.site,r.day,r.status,r.sms||'-',r.verified?'ok':'other',products.get(r.products)].join('/');
+                const key=[r.site,r.day,r.status,r.sms||'-',r.verified?'ok':r.payment||'other',r.source,r.sales_channel,r.campaign?'camp':'',r.products.join('|')].join('/');
                 if(!groups.has(key))groups.set(key,{total:0,phones:new Set(),invalid:0});
                 const g=groups.get(key);g.total++;
                 if (!/^010\d{8}$/.test(r.phone)||!r.valid_number)g.invalid++;
                 g.phones.add(r.phone);
-                if (r.verified && !r.sms && ['paid','confirmed','preparing','shipped','delivered'].includes(r.status))phones.add(r.phone);
+                if (r.verified && !r.sms && ['paid','confirmed','preparing','shipped','delivered'].includes(r.status)&&r.day>='2026-12-01')phones.add(r.phone);
               }
-              report.groups=[...groups].map(([k,g])=>[k,g.total,g.phones.size,g.invalid]);
+              report.groups=[...groups].slice(0,35).map(([k,g])=>[k,g.total,g.phones.size,g.invalid]);
               report.buyers=phones.size;
               report.periods=[...new Set(rows.slice(0,150).map(r=>JSON.stringify([r.opens,r.closes])))].slice(0,8);
               summary(report);
