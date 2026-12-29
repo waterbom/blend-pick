@@ -1,4 +1,4 @@
-name: Count matching paid purchases and deduplicate eligible phones - dry run
+name: Validate receipt text and prior provider history without sending
 on:
   push:
     branches: [ops/confirmation-check-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Count matching paid purchases and deduplicate eligible phones - dry run
+      - name: Validate receipt text and prior provider history without sending
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -76,19 +76,75 @@ jobs:
               }
               return groups;
             }
-            (async()=>{
-              if (Date.now()>Date.parse('2026-12-30T00:00:00+09:00')) return;
-              const rows=await getOrders(shop,'2026-12-01T00:00:00+09:00');
-              const distribution={},batches={},g=grouped(rows);
-              for(const r of rows) {
-                const k=[r.site,r.day,r.status,decision(r),r.sms||'-',r.attributed?'assigned':'direct',r.names].join('/');
-                distribution[k]=(distribution[k]||0)+1;
+            const start='2026-12-23T13:00:00+09:00';
+            const end='2026-12-28T00:00:00+09:00';
+            const prefix='*문자 시스템 오류로 주문완료 문자를 받지 못하신 분들을 위해서 재발송된 문자입니다*';
+            const subject='주문 완료';
+            const amount=r=>Number(r.total_amount).toLocaleString('ko-KR')+'원';
+            function format(orders) {
+              const lines=[prefix,'','[블랜드픽] 주문 완료','','주문하신 상품의 결제가 완료되었습니다.'];
+              if(orders.length>1)lines.push('주문 '+orders.length+'건을 한 통에 안내드립니다.');
+              for(const [index,order] of orders.entries()) {
+                const items=order.items.filter(i=>i.name===listing);
+                const qty=items.reduce((n,i)=>n+i.quantity,0);
+                const option=items.length===1&&items[0].optionLabel ? items[0].optionLabel.replace(/[^가-힣A-Za-z0-9 .,()[\]+/%&_-]/gu,' ').replace(/\s+/g,' ').trim().slice(0,60) : '';
+                lines.push('');
+                if(orders.length>1)lines.push('['+(index+1)+'/'+orders.length+']');
+                lines.push('주문번호 '+order.order_number,
+                  '상품 '+listing+(option?' / '+option:'')+' '+qty+'개',
+                  '결제금액 '+amount(order),'','주문·배송 조회',
+                  'https://shop.blendpunch.com/orders/delivery?order='+order.order_number);
               }
-              for(const group of g.values())batches[group.length]=(batches[group.length]||0)+1;
-              const sales=(await shop.query(`SELECT p.name,p.status,p.sale_start_at,p.sale_end_at,p.influencer_id IS NOT NULL as assigned
-                FROM products_shop p WHERE p.name=$1 OR p.name ILIKE '%booqoo%'`,[listing])).rows;
-              const histories=(await shop.query(`SELECT DISTINCT i.product_name FROM order_items i JOIN orders o ON o.id=i.order_id
-                  WHERE o.paid_at>='2026-12-01T00:00:00+09:00' AND (i.product_name ILIKE '%booqoo%' OR i.product_name LIKE '%겹겹이모찌%')`)).rows;
-              summary({sales,histories,total:rows.length,distribution,buyers:g.size,batches,first:rows[0]?.paid_at,last:rows.at(-1)?.paid_at,live:process.env.TOSS_SECRET_KEY?.startsWith('live_'),sms:require('./lib/sms-provider.cjs').smsConfigured()});
-            })().catch(e=>{summary({error:e.code||'query',position:e.position});process.exitCode=1;}).finally(()=>shop.end());
+              return lines.join('\n');
+            }
+            function plan(rows) {
+              const targets=[];
+              for(const [to,orders] of grouped(rows)) {
+                const text=format(orders);
+                if(orders.some(o=>o.attributed||o.site!=='blendpick'||o.names!==1||!o.items.every(i=>i.name===listing&&Number.isSafeInteger(i.quantity)&&i.quantity>0)
+                  ||!Number.isSafeInteger(Number(o.total_amount))||o.paid_at<new Date(start)||o.paid_at>=new Date(end))
+                  ||!text.startsWith(prefix+'\n\n[블랜드픽]')||Buffer.byteLength(text)>1850||text.split('https://').length!==orders.length+1)throw Error('template');
+                targets.push({to,orders,text});
+              }
+              return targets;
+            }
+            function fingerprint(targets) {
+              return hash(JSON.stringify(targets.map(g=>[g.to,g.orders.map(o=>o.id),g.text])));
+            }
+            async function providerHistory(since,targets) {
+              const {SOLAPI_API_KEY:key,SOLAPI_API_SECRET:secret}=process.env;
+              const matched=new Map(),codes={};
+              let startKey, pages=0;
+              const endDate=new Date().toISOString();
+              const byPhone=new Map(targets.map(g=>[g.to,g]));
+              do {
+                const date=new Date().toISOString(),salt=crypto.randomBytes(32).toString('hex');
+                const signature=crypto.createHmac('sha256',secret).update(date+salt).digest('hex');
+                const params=new URLSearchParams({type:'LMS',startDate:new Date(since).toISOString(),endDate,limit:'500'});
+                if(startKey)params.set('startKey',startKey);
+                const response=await fetch('https://api.solapi.com/messages/v4/list?'+params,{headers:{Authorization:'HMAC-SHA256 apiKey='+key+', date='+date+', salt='+salt+', signature='+signature},signal:AbortSignal.timeout(15000)});
+                if(!response.ok)return {failed:response.status};
+                const body=await response.json();
+                if(!body.messageList||typeof body.messageList!=='object'||++pages>12) return {failed:'format'};
+                for(const m of Object.values(body.messageList)){
+                  const group=byPhone.get(buyer(m.to));
+                  if(!group||typeof m.text!=='string')continue;
+                  if(!group.orders.some(o=>m.text.includes(o.order_number))||!(/주문\s*완료/.test(m.text)||m.subject===subject))continue;
+                  if(matched.has(m.messageId))continue;
+                  matched.set(m.messageId,group);
+                  const code=String(m.statusCode||'pending');
+                  codes[code]=(codes[code]||0)+1;
+                }
+                startKey=body.nextKey;
+              } while(startKey);
+              return {found:matched.size,unique:new Set(matched.values()).size,codes};
+            }
+            (async()=>{
+              if(Date.now()>=Date.parse('2026-12-30T00:00:00+09:00'))return;
+              const rows=await getOrders(shop,start);
+              const targets=plan(rows);
+              const history=await providerHistory(start,targets);
+              summary({history,total:rows.length,eligible:targets.flatMap(t=>t.orders).length,targets:targets.length,check:fingerprint(targets),
+                maxBytes:Math.max(...targets.map(g=>Buffer.byteLength(g.text)))});
+            })().catch(e=>{summary({failed:e.message==='template'?'template':e.code||'read'});process.exitCode=1;}).finally(()=>shop.end());
             CONFIRMATION_OPERATION
