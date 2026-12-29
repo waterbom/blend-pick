@@ -1,4 +1,4 @@
-name: Validate receipt text and prior provider history without sending
+name: One-time order confirmation delivery
 on:
   push:
     branches: [ops/confirmation-check-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Validate receipt text and prior provider history without sending
+      - name: One-time order confirmation delivery
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -139,12 +139,71 @@ jobs:
               } while(startKey);
               return {found:matched.size,unique:new Set(matched.values()).size,codes};
             }
-            (async()=>{
-              if(Date.now()>=Date.parse('2026-12-30T00:00:00+09:00'))return;
-              const rows=await getOrders(shop,start);
-              const targets=plan(rows);
-              const history=await providerHistory(start,targets);
-              summary({history,total:rows.length,eligible:targets.flatMap(t=>t.orders).length,targets:targets.length,check:fingerprint(targets),
-                maxBytes:Math.max(...targets.map(g=>Buffer.byteLength(g.text)))});
-            })().catch(e=>{summary({failed:e.message==='template'?'template':e.code||'read'});process.exitCode=1;}).finally(()=>shop.end());
+            const expected='c06bfb7f2b56b47c34af21624b30eab2e7d59999afe57cc70bfbe821d7c7e2a9';
+            const lockKey='confirmations-20261229-'+expected.slice(0,16);
+            const {sendSMS,smsConfigured}=require('./lib/sms-provider.cjs');
+            const pause=ms=>new Promise(done=>setTimeout(done,ms));
+            const beforeDeadline=()=> Date.now()>=Date.parse('2026-12-29T11:46:57+09:00')&&Date.now()<Date.parse('2026-12-29T12:30:00+09:00');
+            async function reserve(db,group) {
+              await db.query('BEGIN');
+              try {
+                const ids=group.orders.map(o=>o.id);
+                await db.query('SELECT id FROM orders WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[ids]);
+                const rows=await getOrders(db,start);
+                const current=plan(rows.filter(o=>ids.includes(o.id)));
+                if(fingerprint(current)!==fingerprint([group])) {
+                  await db.query('ROLLBACK');
+                  return false;
+                }
+                const saved=await db.query(`INSERT INTO order_confirmation_sms(order_id,site,status,attempts)
+                  SELECT id,site,'sending',1 FROM orders WHERE id=ANY($1::uuid[]) AND site='blendpick'
+                  ON CONFLICT(order_id) DO NOTHING`,[ids]);
+                if(saved.rowCount!==ids.length) {
+                  await db.query('ROLLBACK');
+                  return false;
+                }
+                await db.query('COMMIT');
+                return true;
+              } catch (error) {
+                await db.query('ROLLBACK');
+                throw error;
+              }
+            }
+            async function run(){
+              if(!beforeDeadline()||!process.env.TOSS_SECRET_KEY?.startsWith('live_')||!smsConfigured())return summary({stopped:'config'});
+              const targets=plan(await getOrders(shop,start));
+              if(!targets.length||fingerprint(targets)!==expected)return summary({stopped:'set changed or previously handled'});
+              const prior=await providerHistory(start,targets);
+              if(prior.found!==0)return summary({stopped:'provider history',prior});
+              const started=new Date(Date.now()-30000).toISOString();
+              const gate=await shop.query(`INSERT INTO commerce_data_migrations(key,details)
+                VALUES($1,$2::jsonb) ON CONFLICT(key) DO NOTHING`,[lockKey,JSON.stringify({started,operation:'one-time-order-notifications'})]);
+              if(gate.rowCount!==1)return summary({stopped:'recorded'});
+              const counts={started,attempted:0,accepted:0,acceptedOrders:0,review:0,skipped:0};
+              const db=await shop.connect();
+              try {
+                for(const group of targets) {
+                  if(!beforeDeadline()||counts.review>=2)break;
+                  if(!await reserve(db,group)) {counts.skipped++;continue;}
+                  counts.attempted++;
+                  let result;
+                  try {result=await sendSMS(group.to,group.text,subject,true);}catch {result={ok:false};}
+                  if(result.ok){counts.accepted++;counts.acceptedOrders+=group.orders.length;}else counts.review++;
+                  const saved=await db.query(`UPDATE order_confirmation_sms SET status=$2,updated_at=now()
+                    WHERE order_id=ANY($1::uuid[]) AND status='sending' AND site='blendpick'`,
+                    [group.orders.map(o=>o.id),result.ok?'accepted':'review']);
+                  if(saved.rowCount!==group.orders.length)throw Error('status');
+                  await pause(230);
+                }
+                counts.unattempted=targets.length-counts.attempted-counts.skipped;
+                await db.query('UPDATE commerce_data_migrations SET details=details||$2::jsonb,completed_at=now() WHERE key=$1',[lockKey,JSON.stringify(counts)]);
+                const rows=await getOrders(db,start);
+                counts.persisted=rows.filter(o=>o.sms==='accepted').length;
+                counts.cancelledNotSent=rows.filter(o=>o.status==='cancelled'&&!o.sms).length;
+              } finally {db.release();}
+              await pause(3500);
+              try {counts.delivery=await providerHistory(started,targets);}catch {counts.delivery={failed:'read'};}
+              summary(counts);
+            }
+            run().catch(e=>{summary({error:e.code||'operation'});process.exitCode=1;}).finally(()=>shop.end());
             CONFIRMATION_OPERATION
