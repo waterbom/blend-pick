@@ -1,4 +1,4 @@
-name: Cross-check recent campaign products and store listings - read only
+name: Count matching paid purchases and deduplicate eligible phones - dry run
 on:
   push:
     branches: [ops/confirmation-check-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Cross-check recent campaign products and store listings - read only
+      - name: Count matching paid purchases and deduplicate eligible phones - dry run
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -36,32 +36,59 @@ jobs:
             const exact = name => hash(compact(name)) === digest;
             const similar = name => Array.from(compact(name)).some((_,i)=>exact(compact(name).slice(i,i+2)));
             require('@next/env').loadEnvConfig(process.cwd(),false);
-            const { Pool } = require('pg');
-            const db = connectionString => new Pool({connectionString,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:5000,options:'-c default_transaction_read_only=on -c statement_timeout=15000'});
-            const catalog=db(process.env.DATABASE_URL), shop=db(process.env.SHOP_DATABASE_URL);
+            const {Pool}=require('pg');
+            const shop=new Pool({connectionString:process.env.SHOP_DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:5000,options:'-c statement_timeout=15000'});
+            const listing='[cute_booqoo x 모크] 겹겹이모찌 초코 & 말차';
+            const until='2026-12-29T11:46:57+09:00';
+            const buyer = phone => String(phone||'').replace(/\D/g,'');
+            const getOrders=async (db,from)=> (await db.query(`
+              SELECT o.id,o.order_number,o.site,o.status,o.total_amount, o.paid_at, o.buyer_phone, o.order_type,
+                o.influencer_id IS NOT NULL as attributed, n.status AS sms, a.snapshot->'items' AS items,
+                to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') as day,
+                (o.order_type IN ('shop','campaign') AND o.paid_at IS NOT NULL AND o.total_amount>0 AND o.payment_key<>''
+                   AND left(o.payment_key,4)<>'SIM_' AND a.amount=o.total_amount AND a.status='completed' AND a.site=o.site
+                   AND a.snapshot->>'orderNumber'=o.order_number
+                   AND regexp_replace(a.snapshot->>'buyerPhone','[^0-9]','','g')=regexp_replace(o.buyer_phone,'[^0-9]','','g')) as valid_payment,
+                (o.refund_amount_unresolved OR EXISTS (SELECT 1 FROM refund_operations r WHERE r.order_id=o.id AND r.status<>'rejected')
+                 OR EXISTS(SELECT 1 FROM order_refund_amounts r WHERE r.order_id=o.id AND r.amount>0)
+                 OR EXISTS(SELECT 1 FROM order_returns r WHERE r.order_id=o.id AND r.status IN ('requested','collecting'))) as refund,
+                (SELECT count(distinct oi.product_name)::int FROM order_items oi WHERE oi.order_id=o.id) as names
+                FROM orders o LEFT JOIN order_confirmation_sms n ON n.order_id=o.id
+                LEFT JOIN payment_attempts a ON a.order_id=o.id AND a.payment_key=o.payment_key
+                WHERE o.paid_at >= $2::timestamptz AND o.paid_at < $3::timestamptz
+                AND EXISTS(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.product_name=$1)
+                ORDER BY o.paid_at,o.id`,[listing,from,until])).rows;
+            function decision(r){
+              if (!['paid','confirmed','preparing','shipped','delivered'].includes(r.status)) return 'status';
+              if (r.refund!==false) return 'refund';
+              if (r.sms) return 'prior';
+              if (r.site!=='blendpick'||!r.valid_payment||!/^BP-\d{8}-[A-F0-9]{12}$/.test(r.order_number)) return 'payment';
+              if (!Array.isArray(r.items)||!r.items.some(i=>i.name===listing)) return 'snapshot';
+              if (!/^010\d{8}$/.test(buyer(r.buyer_phone))) return 'phone';
+              return 'eligible';
+            }
+            function grouped(rows){
+              const groups=new Map();
+              for(const r of rows)if(decision(r)==='eligible'){
+                const key=buyer(r.buyer_phone);
+                if(!groups.has(key))groups.set(key,[]);
+                groups.get(key).push(r);
+              }
+              return groups;
+            }
             (async()=>{
               if (Date.now()>Date.parse('2026-12-30T00:00:00+09:00')) return;
-              const partners=(await catalog.query('SELECT id,name FROM influencers')).rows.filter(p=>similar(p.name));
-              const ids=partners.filter(p=>exact(p.name)).map(p=>p.id);
-              if(ids.length!==1) throw Error('check partner');
-              const person=(await catalog.query('SELECT shop_managed FROM influencers WHERE id=$1',ids)).rows[0];
-              const campaigns=(await catalog.query(`SELECT c.id,c.product_id,p.name,c.start_date::text,c.end_date::text,c.is_archived,c.shop_managed FROM campaigns c LEFT JOIN products p ON p.id=c.product_id
-                WHERE c.influencer_id=$1 AND c.end_date >= '2026-11-01' AND c.start_date <= '2026-12-29' ORDER BY c.end_date DESC`,ids)).rows;
-              const records=(await shop.query(`SELECT DISTINCT ON (oi.product_name,o.site,coalesce(oi.product_ref,oi.product_id)) o.site,
-                 o.influencer_id::text as partner, o.sales_channel,
-                 to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','MM-DD') as last,
-                 coalesce(oi.product_ref,oi.product_id)::text AS pid, oi.product_name,
-                 p.name AS listing, p.influencer_id as assigned
-                 FROM orders o JOIN order_items oi ON o.id=oi.order_id LEFT JOIN products_shop p ON p.id=coalesce(oi.product_ref,oi.product_id)
-                 WHERE o.paid_at>='2026-12-01T00:00:00+09:00' AND o.paid_at<'2026-12-29T11:47:00+09:00'
-                 AND o.order_type in ('shop','campaign') AND o.payment_key<>'' AND left(o.payment_key,4)<>'SIM_'
-                 ORDER BY oi.product_name,o.site,coalesce(oi.product_ref,oi.product_id),o.paid_at DESC`)).rows;
-              const report={person,campaigns:campaigns.map(({id,product_id,...c})=>({...c,matches:records.filter(r=>r.pid===product_id||r.product_name===c.name).length})),
-                recent:records.filter(r=>r.last>='12-13'&& !/^\[(추가|설치비)/.test(r.product_name)).map(r=>[r.site,r.last,r.product_name?.slice(0,70),r.assigned?'dedicated':'-',r.partner?'tagged':'-',r.sales_channel]).slice(0,45)};
-              const shopMan=(await catalog.query('SELECT name,shop_managed FROM influencers WHERE shop_managed=true')).rows;
-              report.close=shopMan.map(p=>p.name).filter(n=>/부|끄|꾸|뿌|boo|bbu|buk|bugg/i.test(n));
-              const fromOrders=(await shop.query(`SELECT count(*)::int as purchased FROM orders o WHERE o.order_type IN ('shop','campaign') AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND coalesce(oi.product_ref,oi.product_id)::text=ANY($1::text[])) AND o.paid_at IS NOT NULL`,[campaigns.map(c=>c.product_id)])).rows[0];
-              report.fromOrders=fromOrders;
-              summary(report);
-            })().catch(e=>{summary({error:e.code||'query',position:e.position});process.exitCode=1;}).finally(()=>Promise.all([shop.end(),catalog.end()]));
+              const rows=await getOrders(shop,'2026-12-01T00:00:00+09:00');
+              const distribution={},batches={},g=grouped(rows);
+              for(const r of rows) {
+                const k=[r.site,r.day,r.status,decision(r),r.sms||'-',r.attributed?'assigned':'direct',r.names].join('/');
+                distribution[k]=(distribution[k]||0)+1;
+              }
+              for(const group of g.values())batches[group.length]=(batches[group.length]||0)+1;
+              const sales=(await shop.query(`SELECT p.name,p.status,p.sale_start_at,p.sale_end_at,p.influencer_id IS NOT NULL as assigned
+                FROM products_shop p WHERE p.name=$1 OR p.name ILIKE '%booqoo%'`,[listing])).rows;
+              const histories=(await shop.query(`SELECT DISTINCT i.product_name FROM order_items i JOIN orders o ON o.id=i.order_id
+                  WHERE o.paid_at>='2026-12-01T00:00:00+09:00' AND (i.product_name ILIKE '%booqoo%' OR i.product_name LIKE '%겹겹이모찌%')`)).rows;
+              summary({sales,histories,total:rows.length,distribution,buyers:g.size,batches,first:rows[0]?.paid_at,last:rows.at(-1)?.paid_at,live:process.env.TOSS_SECRET_KEY?.startsWith('live_'),sms:require('./lib/sms-provider.cjs').smsConfigured()});
+            })().catch(e=>{summary({error:e.code||'query',position:e.position});process.exitCode=1;}).finally(()=>shop.end());
             CONFIRMATION_OPERATION
