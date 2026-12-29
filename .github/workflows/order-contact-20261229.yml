@@ -1,4 +1,4 @@
-name: Search full order history on both sites - read only
+name: Remove temporary order contact encryption key
 on:
   push:
     branches: [ops/order-contact-20261229]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Search full order history on both sites - read only
+      - name: Remove temporary order contact encryption key
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -29,56 +29,5 @@ jobs:
              for(let pos=0;pos<data.length;pos+=285)console.log('CONTACT_RESULT='+crypto.publicEncrypt({key,oaepHash:'sha256'},data.subarray(pos,pos+285)).toString('base64'));
             }
 
-            if(!valid())process.exit(1);
-            const {name,phone,product}=JSON.parse(crypto.privateDecrypt({key:fs.readFileSync(keyfile),oaepHash:'sha256'},Buffer.from('Cm9U6kTfnSiHMKMcmyRaqVTsVdYT3DnMwC3Wna+sG8dA+9wNxVBFLvP6+MUXs99l1eN0D9ntk0PaXEg3k/cKfj2pkjI0NK+5EYnnKMGvlHgPsN32atVVHcZnrvA0Qb172Hx3YDryaice/6+i8BIZfyItwRruNqDaMACljCdV3PqxqVx6f0DfvfvP3j7i5e4yvWuNdXGYVbIlsdEvzg5xBmytilyITJDEngaStyzj1A0GLeId0Y7KfQfeTY5EXpu0U7UL4cLjm/wWdcaw/eLvkKYJvCqh70CERaLMqEyeTymWNGtYt1yPj6bqbClMgiHA8yZi7WvvXyH69Xxm9SFw/x9OsAgyZMD/KTbIOsqQLKHC0MqzBzU/rTcmViTLT8WzGO9x5bJGlD0QAWaJe6zTcKC7bJTM9VqWhqxDWjo58bK9FzoNX2Jsyt+CSaArkj6bx13+p0Tk7zPbVwf5DDLtV8NAiAUqsnVHRhPGicNpVfnWPvlB2sjciq75wwvUO+bE','base64')).toString());
-            if(!/^010\d{8}$/.test(phone)||!name||!product)throw Error('invalid');
-            require('@next/env').loadEnvConfig(process.cwd(),false);
-            const {Pool}=require('pg');
-            const pool=new Pool({connectionString:process.env.SHOP_DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:6000,options:'-c statement_timeout=10000 -c lock_timeout=4000'});
-            const digits=s=>String(s||'').replace(/\D/g,'');
-            const sameName=s=>String(s||'').normalize('NFC').replace(/\s/g,'')===name;
-            const binding=row=>crypto.createHash('sha256').update(JSON.stringify([row.id,row.order_number,row.buyer_name,row.buyer_phone,row.recipient_name,row.recipient_phone,row.user_id])).digest('hex');
-
-            const normalize=s=>String(s||'').normalize('NFKC').replace(/[^가-힣A-Za-z0-9]/g,'');
-            async function search(db, lock=false){
-             const {rows}=await db.query(`SELECT o.id,o.site,o.order_number,o.buyer_name,o.buyer_phone,o.recipient_name,o.recipient_phone,o.status,o.user_id,
-                to_char(COALESCE(o.paid_at,o.created_at) AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD HH24:MI') AS day,
-                o.paid_at IS NOT NULL AS paid, o.order_type,
-                (SELECT array_agg(distinct left(i.product_name,80)) FROM order_items i WHERE i.order_id=o.id) AS items
-                FROM orders o
-               WHERE regexp_replace(normalize(coalesce(o.buyer_name,''),NFKC),'[^가-힣A-Za-z0-9]','','g') LIKE '%'||$1||'%'
-                  OR regexp_replace(normalize(coalesce(o.recipient_name,''),NFKC),'[^가-힣A-Za-z0-9]','','g') LIKE '%'||$1||'%'
-                  OR regexp_replace(o.buyer_phone,'[^0-9]','','g')=$2
-                  OR regexp_replace(o.recipient_phone,'[^0-9]','','g')=$2
-                ORDER BY o.created_at DESC`+(lock?' FOR UPDATE OF o':''),[name,phone]);
-             return rows;
-            }
-            const catalog=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:6000,options:'-c default_transaction_read_only=on -c statement_timeout=10000'});
-            (async()=>{
-             const db=await pool.connect();
-             try{
-             await db.query('BEGIN READ ONLY');
-             const rows=await search(db);
-             const partners=(await catalog.query(`SELECT id::text as id FROM shop_users WHERE regexp_replace(normalize(coalesce(name,''),NFKC),'[[:space:]]','','g')=$1 OR regexp_replace(normalize(coalesce(nickname,''),NFKC),'[[:space:]]','','g')=$1`,[name])).rows;
-             const linked=(await db.query(`SELECT site,order_type,status,to_char(coalesce(paid_at,created_at) AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') AS day,
-                 regexp_replace(buyer_phone,'[^0-9]','','g')=$2 AS target,regexp_replace(buyer_name,'[[:space:]]','','g')=$3 AS exact
-                 FROM orders WHERE user_id::text=ANY($1::text[]) ORDER BY created_at DESC LIMIT 14`,[partners.map(p=>p.id),phone,name])).rows;
-             const reservations=(await db.query(`SELECT kind,status FROM (
-                SELECT 'dangung' as kind,status,buyer_name AS customer FROM dangung_reservations
-                UNION ALL SELECT 'party',status,buyer_name FROM dangung_party_reservations
-                UNION ALL SELECT 'limen',status,guest_name FROM jshouse_bookings) b
-                WHERE regexp_replace(normalize(coalesce(customer,''),NFKC),'[[:space:]]','','g')=$1`,[name])).rows;
-             const attempts=(await db.query(`SELECT site,status,order_id IS NOT NULL AS ordered,to_char(created_at AT TIME ZONE 'Asia/Seoul','YYYY-MM-DD') AS day
-                FROM payment_attempts WHERE regexp_replace(coalesce(snapshot->>'buyerName',''),'[[:space:]]','','g')=$1 ORDER BY created_at DESC LIMIT 12`,[name])).rows;
-             await db.query('COMMIT');
-             const phones=new Set(),accounts=new Set();
-             const info=rows.filter(r=>normalize(r.buyer_name).includes(name)||normalize(r.recipient_name).includes(name)).map(r=>{
-             const p=digits(r.buyer_phone);phones.add(p);if(r.user_id)accounts.add(r.user_id);
-             return {day:r.day,site:r.site,status:r.status,paid:r.paid,type:r.order_type,items:r.items,exact:sameName(r.buyer_name),recipient:sameName(r.recipient_name),
-               account:r.user_id?[...accounts].indexOf(r.user_id):null,group:[...phones].indexOf(p),tail:p.slice(-4),same:p===phone,shipMatches:digits(r.recipient_phone)===phone,shipSame:p===digits(r.recipient_phone),formatted:r.buyer_phone?.includes('-'),
-               dist:p.length===phone.length?[...phone].filter((v,i)=>v!==p[i]).length:null,binding:binding(r)};
-             });
-             report({info,accounts:partners.length,linked,reservations,attempts,otherBuyerAtNumber:rows.filter(r=>digits(r.buyer_phone)===phone&&!sameName(r.buyer_name)).length});
-             }finally{db.release()}
-            })().catch(e=>{report({error:e.code||'lookup'});process.exitCode=1;}).finally(()=>Promise.all([pool.end(),catalog.end()]));
+            fs.rmSync(keyfile,{force:true});report({removed:!fs.existsSync(keyfile)});
             ORDER_CONTACT
