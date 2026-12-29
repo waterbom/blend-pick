@@ -20,6 +20,19 @@ const mocks = {
   '@/lib/inf-ref':{infRefFromCookie:async()=>null},
 };
 const {processOrderConfirmations: processQueue, confirmationText} = load('lib/order-confirmation.ts',mocks);
+const {renderToStaticMarkup} = require('react-dom/server');
+async function follow(link, {phone, memberId, host} = {}) {
+  const url=new URL(link);
+  const {SITES,siteFromHost}=load('lib/sites.ts');
+  const {default:page}=load('app/orders/delivery/page.tsx',{
+    ...mocks, '@/components/Header':()=>null,
+    '@/lib/site-server':{currentSite:async()=>SITES[siteFromHost(host || url.host)]},
+    '@/lib/phone-verify':{verifiedPhoneOf:async()=>phone || null},
+    'next/headers':{cookies:async()=>({get:k=>k==='shop_token' && memberId?{value:'fixture'}:undefined})},
+    '@/lib/auth':{verifyToken:async()=>memberId?{id:memberId}:null},
+  });
+  return renderToStaticMarkup(await page({searchParams:Promise.resolve({order:url.searchParams.get('order')})}));
+}
 const originalFetch = global.fetch;
 const fakeEnv = {TOSS_SECRET_KEY:'live_isolated_fixture',SOLAPI_API_KEY:'fixture',SOLAPI_API_SECRET:'fixture',SOLAPI_SENDER:'00000000000'};
 const saved = Object.fromEntries(Object.keys(fakeEnv).map(key=>[key,process.env[key]]));
@@ -31,6 +44,7 @@ before(async()=>{
   await db.exec(`ALTER TABLE products ADD COLUMN category text, ADD COLUMN consumer_price int,
     ADD COLUMN groupbuy_price int, ADD COLUMN set_options jsonb, ADD COLUMN shipping_type text,
     ADD COLUMN shipping_cost int, ADD COLUMN status text, ADD COLUMN visibility_status text;
+    ALTER TABLE order_items ADD COLUMN IF NOT EXISTS ship_date date;
     CREATE TABLE cart(id uuid, user_id uuid, site text);`);
   for(const [n,category] of [[1,'생활'],[2,'산지픽']]){
     await query(`INSERT INTO products_shop(id,name,category,status,stock,price,supply_price,shipping_type,shipping_cost,tax_type,is_visible)
@@ -104,6 +118,16 @@ for(const [site,brand] of [['blendpick','블랜드픽'],['sanjipick','산지픽'
       assert.match(sms.text,/검증 상품 1개/);
       assert.match(sms.text,/20,000원/);
       assert.doesNotMatch(sms.text,/010000|격리|주소|fixture/);
+      const link=sms.text.split('\n').at(-1);
+      const host=site==='sanjipick'?'sanjipick.blendpunch.com':'shop.blendpunch.com';
+      assert.equal(link,'https://'+host+'/orders/delivery?order='+number);
+      assert.equal(sms.text.match(/https:\/\//g).length,1);
+      const access=route==='cart-confirm'?{memberId:id(site==='sanjipick'?202:201)}:{phone:contact.customerPhone};
+      const html=await follow(link,access);
+      assert.ok(html.includes(number));
+      assert.match(html,/결제 완료/);
+      assert.match(html,/운송장이 등록되면/);
+      assert.doesNotMatch(html,/010000|격리|주소|fixture|운송장번호/);
       assert.deepEqual(await state(),[{status:'accepted',attempts:1}]);
     });
   }
@@ -181,4 +205,44 @@ test('an itemized basket has one compact, single-line summary without synthetic 
     {name:'[추가] 포장',quantity:1},{name:'배',quantity:1}]});
   assert.match(text,/제철 사과 \/ 5kg 2개 외 1건/);
   assert.doesNotMatch(text,/🍏|설치비|추가/);
+});
+test('one delivery link shows its selected ship date, then the current tracking link and delivery date',async()=>{
+  const number=await checkout();
+  const other=await checkout('sanjipick','shop-confirm','second');
+  await processQueue();
+  const link=messages.find(m=>m.text.includes(number)).text.split('\n').at(-1);
+  const view=()=>follow(link,{phone:contact.customerPhone});
+  await query("UPDATE order_items SET ship_date='2026-12-31' WHERE order_id IN (SELECT id FROM orders WHERE order_number=$1)",[number]);
+  await query("UPDATE orders SET status='preparing',buyer_phone='010-0000-0000' WHERE order_number=$1",[number]);
+  const before=await view();
+  assert.ok(!before.includes(other));
+  assert.match(before,/배송 준비 중/);
+  assert.match(before,/12월 31일.*출고 예정/);
+  await query("UPDATE orders SET status='shipped',tracking_company='04',tracking_number='000123456789',shipped_at=now() WHERE order_number=$1",[number]);
+  const shipped=await view();
+  assert.match(shipped,/배송 중/);
+  assert.match(shipped,/CJ대한통운 배송 조회/);
+  assert.ok(shipped.includes('https://www.cjlogistics.com/ko/tool/parcel/tracking?gnbInvcNo=000123456789'));
+  assert.doesNotMatch(shipped,/출고 예정|운송장이 등록되면/);
+  await query("UPDATE orders SET status='delivered',delivered_at=now() WHERE order_number=$1",[number]);
+  assert.match(await view(),/배송 완료일/);
+  await query("UPDATE orders SET status='cancelled' WHERE order_number=$1",[number]);
+  const cancelled=await view();
+  assert.match(cancelled,/취소 완료/);
+  assert.doesNotMatch(cancelled,/000123456789|출고 예정/);
+  assert.equal(messages.length,2);
+});
+test('delivery reference alone, another user, recipient or storefront never authorizes order details',async()=>{
+  const number=await checkout('blendpick','cart-confirm');
+  await processQueue();
+  const link=messages[0].text.split('\n').at(-1);
+  for(const access of [{},{phone:'01000000001'},{memberId:id(202)},{phone:contact.customerPhone,host:'sanjipick.blendpunch.com'}]){
+    const html=await follow(link,access);
+    assert.ok(!html.includes(number));
+    assert.doesNotMatch(html,/검증 상품|결제 완료/);
+    assert.match(html,/주문자 휴대폰 인증|문자에 있는 링크/);
+  }
+  assert.doesNotMatch(await follow(link+'-bad',{phone:contact.customerPhone}),/검증 상품|결제 완료/);
+  await query("UPDATE orders SET site='sanjipick'");
+  assert.doesNotMatch(await follow(link,{phone:contact.customerPhone}),/검증 상품|결제 완료/);
 });

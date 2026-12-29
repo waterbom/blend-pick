@@ -1,7 +1,7 @@
 import shopPool from '@/lib/db-shop';
 import { siteSmsTag } from '@/lib/site-label';
 import { sendSMS } from '@/lib/sms-provider.cjs';
-import type { SiteKey } from '@/lib/sites';
+import { SITES, type SiteKey } from '@/lib/sites';
 
 type Confirmation = {
   order_id: string;
@@ -30,6 +30,9 @@ export function confirmationText(order: Pick<Confirmation, 'site' | 'items' | 'o
     '주문번호 ' + order.order_number,
     ...(label ? ['상품 ' + label + ' ' + first.quantity + '개' + (items.length > 1 ? ' 외 ' + (items.length - 1) + '건' : '')] : []),
     '결제금액 ' + Number(order.total_amount).toLocaleString('ko-KR') + '원',
+    '',
+    '주문·배송 조회',
+    'https://' + SITES[order.site].host + '/orders/delivery?order=' + encodeURIComponent(order.order_number),
   ].join('\n');
 }
 
