@@ -1,4 +1,4 @@
-name: Reconcile funding times with verification outcomes - aggregate only
+name: Confirm post-recharge health and delivery requests - read only
 on:
   push:
     branches: [ops/delivery-link-audit-20261230]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Reconcile funding times with verification outcomes - aggregate only
+      - name: Confirm post-recharge health and delivery requests - read only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -86,6 +86,29 @@ jobs:
               failedNos:failureContacts.size,noSuccess:[...failureContacts].filter(to=>!okContacts.has(to)).length};
              data.groups=infos.failed;
              data.orders=orders.length;data.unshipped=orders.filter(o=>!o.tracking_number).length;
+             const {spawnSync}=require('node:child_process');
+             const stats={requests:{},validClicks:0,invalidPattern:0,knownNumbers:0,afterTopUp:{}};
+             const set=new Set(orders.map(o=>o.order_number));
+             const known=new Set();
+             const ts=times[0]||Date.now();
+             for(const filename of ['/var/log/nginx/access.log.1','/var/log/nginx/access.log']){
+               const log=spawnSync('sudo',['-n','grep','-E','(GET /orders/delivery|POST /api/verify/phone)',filename],{encoding:'utf8',maxBuffer:10e6,timeout:10000});
+               for(const l of (log.stdout||'').split('\n')){
+                 const m=l.match(/\[([0-9]{2}\/Dec\/2026):([^\]]+)\] "(GET|POST) ([^ ]+) HTTP[^"]+" (\d{3}) /);
+                 if(!m)continue;
+                 const dt=Date.parse(m[1].replaceAll('/',' ')+' '+m[2]);
+                 if(dt<Date.parse(since)||!Number.isFinite(dt))continue;
+                 const path=m[4].split('?')[0];
+                 if(!['/orders/delivery','/api/verify/phone','/api/verify/phone/confirm'].includes(path))continue;
+                 if(dt>=ts)add(stats.afterTopUp,path+' '+m[5]);
+                 if(path!=='/orders/delivery')continue;
+                 const ref=new URL(m[4],'https://store.invalid').searchParams.get('order');
+                 if(set.has(ref)){known.add(ref);stats.validClicks++;add(stats.requests,m[5]);}
+                 else if(!ref||!/^(BP|SJ)-\d{8}-[A-F0-9]{12}$/.test(ref))stats.invalidPattern++;
+               }
+             }
+             stats.knownNumbers=known.size;
+             data.access=stats;
              report(data);
             })().catch(e=>{report({error:e.code||e.name});process.exitCode=1;}).finally(()=>pool.end());
             AUDIT
