@@ -1,4 +1,4 @@
-name: Check newly dispatched parcels using existing tracking integration - no status writes
+name: Check carrier response for formatted and digits-only invoices - no writes
 on:
   push:
     branches: [ops/delivery-link-audit-20261230]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Check newly dispatched parcels using existing tracking integration - no status writes
+      - name: Check carrier response for formatted and digits-only invoices - no writes
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -121,15 +121,20 @@ jobs:
              const {fetchTrackingStatus}=require('./lib/shipment-tracking-log.cjs');
              if(process.env.SWEETTRACKER_API_KEY){
              const check=async n=>{
-              const s=await fetchTrackingStatus(process.env.SWEETTRACKER_API_KEY,n,'04');
-              return {code:s.code?String(s.code).slice(0,20):'ok',inSystem:!s.error,completed:s.delivered,invalid:!!s.error&&/잘못|형식|유효|확인해/.test(s.error),noHistory:!!s.error&&/없|미등록|이력|미집하/.test(s.error)}
+              const url=new URL('https://info.sweettracker.co.kr/api/v1/trackingInfo');
+              url.searchParams.set('t_key',process.env.SWEETTRACKER_API_KEY);url.searchParams.set('t_code','04');url.searchParams.set('t_invoice',n);
+              const response=await fetch(url.toString(),{cache:'no-store',signal:AbortSignal.timeout(12000)});
+              const body=await response.json().catch(()=>null);
+              const problem=!response.ok||body?.status===false;
+              const info=String(body?.msg||body?.message||body?.error||'').split(process.env.SWEETTRACKER_API_KEY).join('').replace(/[a-z0-9_-]{10,}/gi,'').replace(/[0-9]{3,}/g,'#').slice(0,120);
+              return {code:String(response.status),problem,html:!body,issue:problem?info:null,reason:problem?String(body?.code||'').slice(0,8):'',registered:!!body&&!problem,level:body?.lastStateDetail?.level??body?.level};
              };
              for(const o of shipped.slice(0,3)){
               const raw=o.tracking_number;if(!/^\d+(-\d+)*$/.test(raw))continue;
               const sample={original:await check(raw)};
-              if(raw.includes('-')&&!sample.original.inSystem)sample.normalized=await check(phone(raw));
+              if(raw.includes('-')&&!sample.original.registered)sample.normalized=await check(phone(raw));
               info.tracking.push(sample);
-              if(sample.original.code.startsWith('HTTP_'))break;
+              if(['401','403','429'].includes(sample.original.code)||/만료|소진|이용권|유효기간|KEY/.test(sample.original.issue)) break;
              }
              }else info.keyMissing=true;
              report(info);
