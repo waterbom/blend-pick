@@ -1,4 +1,4 @@
-name: Check carrier response for formatted and digits-only invoices - no writes
+name: Verify current carrier and authentication receipts after funding - read only
 on:
   push:
     branches: [ops/delivery-link-audit-20261230]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Check carrier response for formatted and digits-only invoices - no writes
+      - name: Verify current carrier and authentication receipts after funding - read only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -95,7 +95,8 @@ jobs:
               } while(startKey);
               result.distinctOrders=matched.size;
               return result;
-            }async function read(path) {
+            }
+            async function read(path) {
              const {SOLAPI_API_KEY:key,SOLAPI_API_SECRET:secret}=process.env;
              const date=new Date().toISOString(),salt=crypto.randomBytes(32).toString('hex');
              const signature=crypto.createHmac('sha256',secret).update(date+salt).digest('hex');
@@ -106,37 +107,33 @@ jobs:
             const kst=t=>new Date(Date.parse(t)+32400000).toISOString().slice(5,16).replace('T',' ');
 
             (async()=>{
-             const rows=await getOrders(), shipped=rows.filter(o=>o.sale&&o.tracking_company==='04'&&o.tracking_number);
-             const info={now:kst(new Date().toISOString()),shipped:shipped.length,shape:{},tracking:[],otpAfterCharge:{}};
-             const t=await read('/messages/v4/list?'+new URLSearchParams({startDate:'2026-12-30T07:35:00Z',endDate:new Date().toISOString(),limit:'500'}));
-             for(const m of Object.values(t.messageList||{})){
-               if(m.type==='SMS'&&m.text?.includes('인증번호'))add(info.otpAfterCharge,m.statusCode);
+             const data={};const opts=new URLSearchParams({startDate:since,endDate:new Date().toISOString(),limit:'500'});
+             const now=await read('/cash/v1/balance');
+             const hist=await read('/cash/v1/recharge-history?limit=3');
+             const times=(hist.historyList||[]).map(h=>Date.parse(h.dateCreated)).filter(t=>t>=Date.parse(since)).sort((a,b)=>b-a);
+             data.when=kst(Date.now()?new Date().toISOString():since);
+             data.funds={balance:now.balance,balanceOnly:now.balanceOnly,deposit:now.deposit,points:now.point,auto:now.autoRecharge,historyError:hist.failed,recent:times.map(t=>kst(new Date(t).toISOString()))};
+             const infos=await read('/messages/v4/groups?'+opts);
+             const messages=await read('/messages/v4/list?'+opts);
+             const orders=await getOrders(),numbers=new Set(orders.map(o=>phone(o.buyer_phone)));
+             const groups=infos.groupList||{};
+             const toCheck=Object.values(messages.messageList||{}).filter(m=>m.type==='SMS'&&String(m.text).includes('인증번호'));
+             const details={},recent={},failureContacts=new Set(),okContacts=new Set(),verify=[],failed=[];
+             for(const m of toCheck){
+              const buyer=numbers.has(phone(m.to)), g=groups[m.groupId]||{};
+              const insufficient=g.log?.some(l=>l.message?.includes('잔액이 부족'));
+              const status=insufficient?'balance':m.statusCode==='1011'?'format':m.statusCode==='4000'?'sent':g.status||'unknown';
+              const met=buyer?'buyer':'other';
+              add(details,met+'/'+status);
+              if(status==='balance'){failed.push(kst(m.dateCreated));if(buyer)failureContacts.add(m.to)}
+              if(status==='sent'&&buyer)okContacts.add(m.to);
+              if(times.length&&Date.parse(m.dateCreated)>=times[0])add(recent,met+'/'+status);
+              if(buyer&&status==='sent')verify.push(kst(m.dateCreated));
              }
-             const funds=await read('/cash/v1/balance');info.balance=funds.balance;
-             info.messages=await provider(rows);
-             const errors=Object.values(t.messageList||{}).filter(m=>m.subject==='상품 발송 안내'&&m.statusCode!=='4000');
-             const all=(await read('/messages/v4/list?'+new URLSearchParams({startDate:since,endDate:new Date().toISOString(),limit:'500',type:'LMS'}))).messageList||{};
-             info.failedAlerts=errors.map(m=>{const row=rows.find(o=>m.text?.includes(o.order_number));return {code:m.statusCode,otherRecipient:row?phone(row.buyer_phone)!==phone(row.recipient_phone):null,prior:row?Object.values(all).find(a=>a.subject==='주문 완료'&&a.text?.includes(row.order_number))?.statusCode:null};});
-             for(const o of shipped)add(info.shape,o.tracking_number.split('-').map(p=>p.length).join('-'));
-             const {fetchTrackingStatus}=require('./lib/shipment-tracking-log.cjs');
-             if(process.env.SWEETTRACKER_API_KEY){
-             const check=async n=>{
-              const url=new URL('https://info.sweettracker.co.kr/api/v1/trackingInfo');
-              url.searchParams.set('t_key',process.env.SWEETTRACKER_API_KEY);url.searchParams.set('t_code','04');url.searchParams.set('t_invoice',n);
-              const response=await fetch(url.toString(),{cache:'no-store',signal:AbortSignal.timeout(12000)});
-              const body=await response.json().catch(()=>null);
-              const problem=!response.ok||body?.status===false;
-              const info=String(body?.msg||body?.message||body?.error||'').split(process.env.SWEETTRACKER_API_KEY).join('').replace(/[a-z0-9_-]{10,}/gi,'').replace(/[0-9]{3,}/g,'#').slice(0,120);
-              return {code:String(response.status),problem,html:!body,issue:problem?info:null,reason:problem?String(body?.code||'').slice(0,8):'',registered:!!body&&!problem,level:body?.lastStateDetail?.level??body?.level};
-             };
-             for(const o of shipped.slice(0,3)){
-              const raw=o.tracking_number;if(!/^\d+(-\d+)*$/.test(raw))continue;
-              const sample={original:await check(raw)};
-              if(raw.includes('-')&&!sample.original.registered)sample.normalized=await check(phone(raw));
-              info.tracking.push(sample);
-              if(['401','403','429'].includes(sample.original.code)||/만료|소진|이용권|유효기간|KEY/.test(sample.original.issue)) break;
-             }
-             }else info.keyMissing=true;
-             report(info);
+             data.summary={details,sinceRecharge:recent,firstFailure:failed.sort()[0],lastFailure:failed.at(-1),lastOK:verify.sort().at(-1),
+              failedNos:failureContacts.size,noSuccess:[...failureContacts].filter(to=>!okContacts.has(to)).length};
+             data.groups=infos.failed;
+             data.orders=orders.length;data.unshipped=orders.filter(o=>!o.tracking_number).length;
+             data.afterFirstCharge=toCheck.filter(m=>Date.parse(m.dateCreated)>=Date.parse('2026-12-30T07:35:00Z')).map(m=>m.statusCode); data.messages=await provider(orders.filter(o=>o.sale));report(data);
             })().catch(e=>{report({error:e.code||e.name});process.exitCode=1;}).finally(()=>pool.end());
             AUDIT
