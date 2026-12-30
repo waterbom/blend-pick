@@ -1,4 +1,4 @@
-name: Validate newly registered shipments and emitted carrier links - read only
+name: Check newly dispatched parcels using existing tracking integration - no status writes
 on:
   push:
     branches: [ops/delivery-link-audit-20261230]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Validate newly registered shipments and emitted carrier links - read only
+      - name: Check newly dispatched parcels using existing tracking integration - no status writes
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -95,28 +95,43 @@ jobs:
               } while(startKey);
               result.distinctOrders=matched.size;
               return result;
+            }async function read(path) {
+             const {SOLAPI_API_KEY:key,SOLAPI_API_SECRET:secret}=process.env;
+             const date=new Date().toISOString(),salt=crypto.randomBytes(32).toString('hex');
+             const signature=crypto.createHmac('sha256',secret).update(date+salt).digest('hex');
+             const res=await fetch('https://api.solapi.com'+path,{headers:{Authorization:'HMAC-SHA256 apiKey='+key+', date='+date+', salt='+salt+', signature='+signature},signal:AbortSignal.timeout(12000)});
+             if(!res.ok)return {failed:res.status};
+             return res.json();
             }
+            const kst=t=>new Date(Date.parse(t)+32400000).toISOString().slice(5,16).replace('T',' ');
+
             (async()=>{
-             const orders=await getOrders(), reportData={status:{},carrier:{},notifications:{},dates:{},track:{},badFormat:0,missingItems:0,differentContact:0,invalidPhone:0};
-             for(const o of orders){
-               const sale=o.sale?'batch':o.site;
-               add(reportData.status,[sale,o.status,o.tracking_number?.trim()?'hasInvoice':'noInvoice',o.receipt||'-'].join('/'));
-               if(o.tracking_number)add(reportData.carrier,[sale,o.tracking_company||'-',o.tracking_number.length].join('/'));
-               if(o.shipped)add(reportData.dates,sale+' '+o.shipped.slice(0,5));
-               add(reportData.notifications,[sale,o.shipment||'-',o.same_invoice].join('/'));
-               add(reportData.track,[sale,o.checked_at?(o.tracking_error?'failed':'checked'):'unchecked'].join('/'));
-               if(phone(o.buyer_phone)!==phone(o.recipient_phone||o.buyer_phone))reportData.differentContact++;
-               if(!/^010\d{8}$/.test(phone(o.buyer_phone)))reportData.invalidPhone++;
-               if(!o.contents)reportData.missingItems++;
-               if(!/^(BP|SJ)-\d{8}-[A-F0-9]{12}$/.test(o.order_number)||o.order_number.startsWith('BP-')!==(o.site==='blendpick'))reportData.badFormat++;
+             const rows=await getOrders(), shipped=rows.filter(o=>o.sale&&o.tracking_company==='04'&&o.tracking_number);
+             const info={now:kst(new Date().toISOString()),shipped:shipped.length,shape:{},tracking:[],otpAfterCharge:{}};
+             const t=await read('/messages/v4/list?'+new URLSearchParams({startDate:'2026-12-30T07:35:00Z',endDate:new Date().toISOString(),limit:'500'}));
+             for(const m of Object.values(t.messageList||{})){
+               if(m.type==='SMS'&&m.text?.includes('인증번호'))add(info.otpAfterCharge,m.statusCode);
              }
-             try{reportData.provider=await provider(orders)}catch(e){reportData.provider={failed:e.name}}
-             const {spawnSync}=require('node:child_process');
-             const journal=spawnSync('sudo',['-n','journalctl','-u','blend-pick','--since','2026-12-29 02:44:48 UTC','-o','cat','--no-pager','-g','orders/delivery|verify/phone|orders/lookup|phone.verification.sms'],{encoding:'utf8',maxBuffer:2e6});
-             reportData.errors={journal:journal.status};
-             for(const line of (journal.stdout||'').split('\n')){
-              try{const e=JSON.parse(line);if(e.operation&&e.code&&/orders\/delivery|verify\/phone|orders\/lookup|phone.verification.sms/.test(e.operation))add(reportData.errors,e.operation.slice(0,40)+'/'+e.code);}catch{}
+             const funds=await read('/cash/v1/balance');info.balance=funds.balance;
+             info.messages=await provider(rows);
+             const errors=Object.values(t.messageList||{}).filter(m=>m.subject==='상품 발송 안내'&&m.statusCode!=='4000');
+             const all=(await read('/messages/v4/list?'+new URLSearchParams({startDate:since,endDate:new Date().toISOString(),limit:'500',type:'LMS'}))).messageList||{};
+             info.failedAlerts=errors.map(m=>{const row=rows.find(o=>m.text?.includes(o.order_number));return {code:m.statusCode,otherRecipient:row?phone(row.buyer_phone)!==phone(row.recipient_phone):null,prior:row?Object.values(all).find(a=>a.subject==='주문 완료'&&a.text?.includes(row.order_number))?.statusCode:null};});
+             for(const o of shipped)add(info.shape,o.tracking_number.split('-').map(p=>p.length).join('-'));
+             const {fetchTrackingStatus}=require('./lib/shipment-tracking-log.cjs');
+             if(process.env.SWEETTRACKER_API_KEY){
+             const check=async n=>{
+              const s=await fetchTrackingStatus(process.env.SWEETTRACKER_API_KEY,n,'04');
+              return {code:s.code?String(s.code).slice(0,20):'ok',inSystem:!s.error,completed:s.delivered,invalid:!!s.error&&/잘못|형식|유효|확인해/.test(s.error),noHistory:!!s.error&&/없|미등록|이력|미집하/.test(s.error)}
+             };
+             for(const o of shipped.slice(0,3)){
+              const raw=o.tracking_number;if(!/^\d+(-\d+)*$/.test(raw))continue;
+              const sample={original:await check(raw)};
+              if(raw.includes('-')&&!sample.original.inSystem)sample.normalized=await check(phone(raw));
+              info.tracking.push(sample);
+              if(sample.original.code.startsWith('HTTP_'))break;
              }
-             reportData.checkTime=new Date().toISOString(); report(reportData);
-            })().catch(e=>{report({error:e.code||'query'});process.exitCode=1;}).finally(()=>pool.end());
+             }else info.keyMissing=true;
+             report(info);
+            })().catch(e=>{report({error:e.code||e.name});process.exitCode=1;}).finally(()=>pool.end());
             AUDIT
