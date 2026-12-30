@@ -1,4 +1,4 @@
-name: Check delivery page and SMS health counters
+name: Categorize incomplete delivery page requests without recording order IDs
 on:
   push:
     branches: [ops/delivery-link-audit-20261230]
@@ -81,6 +81,13 @@ jobs:
              const key=({'/orders/delivery':'link','/orders/lookup':'lookup','/api/verify/phone':'send','/api/verify/phone/confirm':'confirm','/api/orders/lookup':'history'})[path];
              const type=key||(path.startsWith('/api/payment/')?'payment':path.startsWith('/api/orders/')?'orders':'');
              if(!type)continue;
+             if(type==='link'){
+             let val='';try{val=new URL(hit[5],'https://shop.blendpunch.com').searchParams.get('order')||'';}catch{}
+             const shape=refs.has(val)?'original':/^(BP|SJ)-[0-9]{8}-[A-F0-9]{12}$/.test(val)?'valid':!val?'missing':Array.from(refs).some(ref=>val.startsWith(ref))?'extra':Array.from(refs).some(ref=>ref.startsWith(val))?'shortened':'other';
+             const verb=hit[4];
+             add(result.pageDetail??={},(t>=et?'after':'before')+'/'+verb+'/'+shape+'/'+code);
+             if(code==='400')add(result.pageSource??={},(/iPhone|iPad|Android/.test(line)?'mobile':/bot|scanner|curl|wget|python/i.test(line)?'tool':'unknown')+'/'+shape);
+             }
              const k=type+'/'+code;add(result.afterFunding,k);if(t>=et)add(result.afterDeploy,k);
              }
              result.covered=first?first<=ct:null;
