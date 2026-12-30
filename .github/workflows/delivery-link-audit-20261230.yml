@@ -1,0 +1,122 @@
+name: Check order and shipment link consistency - aggregate diagnostics only
+on:
+  push:
+    branches: [ops/delivery-link-audit-20261230]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check order and shipment link consistency - aggregate diagnostics only
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            cd ${{ secrets.EC2_APP_DIR }}
+            node <<'AUDIT'
+            const crypto=require('node:crypto'),fs=require('node:fs');
+            if(Date.now()>Date.parse('2026-12-30T19:00:00+09:00'))process.exit(1);
+            function report(info) {
+             const key=crypto.createPublicKey({key:Buffer.from('MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtcyU1reQ3qyn19/HeocQj//CWPRvqzzCoB1aZaDfulBv78Gxqlrz4ghVdOZlLmp1ltfKFtqlTidkedMcIYjipWyW4xSrQW5Hsk8BP1fnzz1sJO/0Rt4LTJvJ7pUmp7EKhRZtXBgE/gfqxX658IetWMs1OaCZpEaCzX9bH21DydbH8kbRacDHY5UvxY8CkGlzhn9mHlkBE9sNAB3EGtzWHK/vcvaMl9lCamescKRBjG+a2/fOjuv6GxmEcSiKMr/PNW5Sn+bpYwsJHfLpJk/UDqJe3EixFGRYVn4K74QvaCvjCMtRYfInjPjkfySVLP7YdfpwpPgIcUNMA7ctXhyYKVlI5vnmXZTlud4LvuXwTwRqkGu2lI1oyAUCqlMldd8dzm0iXCZFLq0/dyb9SjjTNGEelO09i1QaJtNBazBwd2OrPgWyT6fSYqjnEdKZXWYvuU1zJvD6jTNcAmHJzOVGJzu3Z+47NzP7Jfr9MvNTYNXhcXVTZRTdsnChHNT0juVrAgMBAAE=','base64'),type:'spki',format:'der'});
+             const data=Buffer.from(JSON.stringify(info));
+             for(let pos=0;pos<data.length;pos+=285)console.log('DELIVERY_CHECK='+crypto.publicEncrypt({key,oaepHash:'sha256'},data.subarray(pos,pos+285)).toString('base64'));
+            }
+            require('@next/env').loadEnvConfig(process.cwd(),false);
+            const {Pool}=require('pg');
+            const pool=new Pool({connectionString:process.env.SHOP_DATABASE_URL,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:6000,options:'-c default_transaction_read_only=on -c statement_timeout=15000'});
+            const add=(obj,key)=>obj[key]=(obj[key]||0)+1;
+            const phone=s=>String(s||'').replace(/\D/g,'');
+            const since='2026-12-29T02:44:48Z';
+            const hosts={blendpick:'shop.blendpunch.com',sanjipick:'sanjipick.blendpunch.com'};
+            async function getOrders(){
+             return (await pool.query(`SELECT o.order_number,o.site,o.status,o.order_type,o.buyer_phone, o.recipient_phone, o.tracking_number,o.tracking_company,
+                  n.status as receipt,s.status as shipment,s.tracking_number=o.tracking_number as same_invoice,
+                  t.failures,t.error IS NOT NULL as tracking_error,t.checked_at,
+                  to_char(o.shipped_at AT TIME ZONE 'Asia/Seoul','MM-DD HH24:MI') as shipped,
+                  to_char(o.paid_at AT TIME ZONE 'Asia/Seoul','MM-DD') as paid,
+                  EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.product_name ILIKE '%cute_booqoo%') as sale,
+                  EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id) as contents
+               FROM orders o LEFT JOIN order_confirmation_sms n ON o.id=n.order_id AND n.site=o.site
+               LEFT JOIN shipment_notifications s ON s.order_id=o.id AND s.site=o.site
+               LEFT JOIN shipment_tracking_checks t ON t.order_id=o.id
+                WHERE o.order_type IN ('shop','campaign') AND o.site in ('blendpick','sanjipick') AND
+                  (n.updated_at>=$1::timestamptz OR s.updated_at>=$1::timestamptz OR o.shipped_at>=$1::timestamptz)`,[since])).rows;
+            }
+            async function provider(rows) {
+              const result={payment:{},shipment:{},trackedReceipts:0,deliveryUrls:0,distinctOrders:0,verifiedPhone:0,invalidLink:0,missing:0,shipmentUrls:{},invoiceSame:0};
+              const {SOLAPI_API_KEY:key,SOLAPI_API_SECRET:secret}=process.env;
+              const canonical=new Map(rows.map(o=>[o.order_number,o]));
+              const matched=new Set();
+              let startKey,pages=0;
+              const endDate=new Date().toISOString();
+              do {
+                const date=new Date().toISOString(),salt=crypto.randomBytes(32).toString('hex');
+                const signature=crypto.createHmac('sha256',secret).update(date+salt).digest('hex');
+                const params=new URLSearchParams({type:'LMS',startDate:since,endDate,limit:'500'});
+                if(startKey)params.set('startKey',startKey);
+                const response=await fetch('https://api.solapi.com/messages/v4/list?'+params,{headers:{Authorization:'HMAC-SHA256 apiKey='+key+', date='+date+', salt='+salt+', signature='+signature},signal:AbortSignal.timeout(12000)});
+                if(!response.ok)return {failed:response.status};
+                const body=await response.json();
+                if(!body.messageList||typeof body.messageList!=='object'||++pages>6) return {failed:'format'};
+                for(const m of Object.values(body.messageList)){
+                  if(typeof m.text!=='string'||!['주문 완료','상품 발송 안내'].includes(m.subject))continue;
+                  const refs=[...new Set(m.text.match(/(?:BP|SJ)-[0-9]{8}-[A-F0-9]{12}/g)||[])].filter(n=>canonical.has(n));
+                  if(!refs.length)continue;
+                  if(m.subject==='주문 완료'){
+                    add(result.payment,m.statusCode);
+                    const links=m.text.match(/https:\/\/[^\s]+/g)||[];
+                    result.deliveryUrls+=links.length;
+                    if(refs.length!==links.length)result.missing++;
+                    for(const ref of refs){
+                      const o=canonical.get(ref);
+                      if(o.sale)result.trackedReceipts++;
+                      if(phone(m.to)===phone(o.buyer_phone))result.verifiedPhone++;
+                      if(!links.includes('https://'+hosts[o.site]+'/orders/delivery?order='+ref))result.invalidLink++;
+                      else matched.add(ref);
+                    }
+                  }else{
+                    add(result.shipment,m.statusCode);
+                    const link=m.text.match(/https:\/\/[^\s]+/)?.[0];
+                    if(link){
+                      const url=new URL(link);
+                      add(result.shipmentUrls,url.hostname+url.pathname.replace(/\d{5,}/g,'*'));
+                      const invoice=canonical.get(refs[0]).tracking_number;
+                      if(invoice&&decodeURIComponent(link).includes(invoice))result.invoiceSame++;
+                    }
+                  }
+                }
+                startKey=body.nextKey;
+              } while(startKey);
+              result.distinctOrders=matched.size;
+              return result;
+            }
+            (async()=>{
+             const orders=await getOrders(), reportData={status:{},carrier:{},notifications:{},dates:{},track:{},badFormat:0,missingItems:0,differentContact:0,invalidPhone:0};
+             for(const o of orders){
+               const sale=o.sale?'batch':o.site;
+               add(reportData.status,[sale,o.status,o.tracking_number?.trim()?'hasInvoice':'noInvoice',o.receipt||'-'].join('/'));
+               if(o.tracking_number)add(reportData.carrier,[sale,o.tracking_company||'-',o.tracking_number.length].join('/'));
+               if(o.shipped)add(reportData.dates,sale+' '+o.shipped.slice(0,5));
+               add(reportData.notifications,[sale,o.shipment||'-',o.same_invoice].join('/'));
+               add(reportData.track,[sale,o.checked_at?(o.tracking_error?'failed':'checked'):'unchecked'].join('/'));
+               if(phone(o.buyer_phone)!==phone(o.recipient_phone||o.buyer_phone))reportData.differentContact++;
+               if(!/^010\d{8}$/.test(phone(o.buyer_phone)))reportData.invalidPhone++;
+               if(!o.contents)reportData.missingItems++;
+               if(!/^(BP|SJ)-\d{8}-[A-F0-9]{12}$/.test(o.order_number)||o.order_number.startsWith('BP-')!==(o.site==='blendpick'))reportData.badFormat++;
+             }
+             try{reportData.provider=await provider(orders)}catch(e){reportData.provider={failed:e.name}}
+             const {spawnSync}=require('node:child_process');
+             const journal=spawnSync('sudo',['-n','journalctl','-u','blend-pick','--since','2026-12-29 02:44:48 UTC','-o','cat','--no-pager','-g','orders/delivery|verify/phone|orders/lookup|phone.verification.sms'],{encoding:'utf8',maxBuffer:2e6});
+             reportData.errors={journal:journal.status};
+             for(const line of (journal.stdout||'').split('\n')){
+              try{const e=JSON.parse(line);if(e.operation&&e.code&&/orders\/delivery|verify\/phone|orders\/lookup|phone.verification.sms/.test(e.operation))add(reportData.errors,e.operation.slice(0,40)+'/'+e.code);}catch{}
+             }
+             report(reportData);
+            })().catch(e=>{report({error:e.code||'query'});process.exitCode=1;}).finally(()=>pool.end());
+            AUDIT
