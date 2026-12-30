@@ -52,7 +52,7 @@ export function carrierName(stored: string | null | undefined): string {
 
 // 주요 택배사 공식 조회 URL (숫자 코드 기준)
 const TRACKING_URL_BY_CODE: Record<string, (n: string) => string> = {
-  "04": (n) => `https://www.cjlogistics.com/ko/tool/parcel/tracking?gnbInvcNo=${n}`,
+  "04": (n) => `https://www.cjlogistics.com/ko/tool/parcel/tracking?gnbInvcNo=${n.replace(/-/g, "")}`,
   "05": (n) => `https://www.hanjin.com/kor/CMS/DeliveryMgr/WaybillResult.do?mCode=MN038&schLang=KOR&wblnumText2=${n}`,
   "08": (n) => `https://www.lotteglogis.com/home/reservation/tracking/linkView?InvNo=${n}`,
   "01": (n) => `https://service.epost.go.kr/trace.RetrieveDomRqst.comm?sid1=${n}`,

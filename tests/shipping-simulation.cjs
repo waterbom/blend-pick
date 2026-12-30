@@ -46,9 +46,9 @@ test('S5 missing carrier must not mark shipment ready for automatic tracking',as
  await product();await order();await api('admin/shipments/import').POST(req('/x','POST',{rows:[{order_number:'ORDER10',tracking_number:'001234'}]}));assert.equal((await query('SELECT status FROM orders')).rows[0].status,'preparing');
 });
 
-test('S6 real XLSX -> stored invoice -> order API -> tracking link preserves exact strings',async()=>{
+test('S6 XLSX invoices stay intact in storage and order API, with hyphens removed only from CJ links',async()=>{
  const XLSX=require('xlsx');
- const numbers=['001234567890','12345678901234567890','001-234-567'];
+ const numbers=['001234567890','12345678901234567890','0012-3456-7891'];
  const ws=XLSX.utils.aoa_to_sheet([['주문번호','운송장번호','택배사'],...numbers.map((n,i)=>['ORDER'+(10+i),n,'04'])]);
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'송장');
  const bytes=XLSX.write(wb,{type:'buffer',bookType:'xlsx'});
@@ -57,9 +57,23 @@ test('S6 real XLSX -> stored invoice -> order API -> tracking link preserves exa
  await product();for(let i=0;i<numbers.length;i++)await order(10+i);
  const result=await(await api('admin/shipments/import').POST(req('/x','POST',{rows:rows.map(r=>({...r,carrier:r.carrier_raw}))}))).json();assert.equal(result.succeeded,3);
  const stored=(await query('SELECT tracking_number FROM orders ORDER BY order_number')).rows.map(r=>r.tracking_number);assert.deepEqual(stored,numbers);
- const {trackingUrl}=load('lib/carriers.ts');for(const n of stored)assert(trackingUrl('04',n).includes(n));
+ const {trackingUrl}=load('lib/carriers.ts');
+ assert.deepEqual(stored.map(n=>new URL(trackingUrl('04',n)).searchParams.get('gnbInvcNo')),
+  ['001234567890','12345678901234567890','001234567891']);
+ assert.equal(new URL(trackingUrl('05',stored[2])).searchParams.get('wblnumText2'),stored[2]);
  const response=await api('admin/orders').GET(req());assert.equal(response.status,200);
  const data=await response.json();const orders=Array.isArray(data)?data:data.orders;assert.deepEqual(orders.map(o=>o.tracking_number).sort(),[...numbers].sort());
+});
+test('CJ shipment SMS preserves the printed invoice but links to digits on both storefronts',()=>{
+ const {shipmentSMSText}=load('lib/ship-notify.ts',mocks);
+ for(const [site,carrier,trackingNumber,digits] of [
+  ['blendpick','04','0012-3456-7890','001234567890'],
+  ['sanjipick','cj','001-234-5678','0012345678'],
+ ]){
+  const text=shipmentSMSText({site,carrier,trackingNumber,orderNumber:'TEST',buyerName:'테스트'});
+  assert.ok(text.includes('운송장번호: '+trackingNumber));
+  assert.ok(text.endsWith('https://www.cjlogistics.com/ko/tool/parcel/tracking?gnbInvcNo='+digits));
+ }
 });
 test('S7 numeric XLSX keeps 12 digits and explicit zero padding, rejects precision loss',async()=>{
  const XLSX=require('xlsx');const {parseTrackingXlsx}=load('lib/tracking-xlsx.ts');

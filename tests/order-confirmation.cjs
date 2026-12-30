@@ -218,10 +218,11 @@ test('one delivery link shows its selected ship date, then the current tracking 
   assert.ok(!before.includes(other));
   assert.match(before,/배송 준비 중/);
   assert.match(before,/12월 31일.*출고 예정/);
-  await query("UPDATE orders SET status='shipped',tracking_company='04',tracking_number='000123456789',shipped_at=now() WHERE order_number=$1",[number]);
+  await query("UPDATE orders SET status='shipped',tracking_company='04',tracking_number='0001-2345-6789',shipped_at=now() WHERE order_number=$1",[number]);
   const shipped=await view();
   assert.match(shipped,/배송 중/);
   assert.match(shipped,/CJ대한통운 배송 조회/);
+  assert.match(shipped,/운송장번호 0001-2345-6789/);
   assert.ok(shipped.includes('https://www.cjlogistics.com/ko/tool/parcel/tracking?gnbInvcNo=000123456789'));
   assert.doesNotMatch(shipped,/출고 예정|운송장이 등록되면/);
   await query("UPDATE orders SET status='delivered',delivered_at=now() WHERE order_number=$1",[number]);
@@ -229,7 +230,7 @@ test('one delivery link shows its selected ship date, then the current tracking 
   await query("UPDATE orders SET status='cancelled' WHERE order_number=$1",[number]);
   const cancelled=await view();
   assert.match(cancelled,/취소 완료/);
-  assert.doesNotMatch(cancelled,/000123456789|출고 예정/);
+  assert.doesNotMatch(cancelled,/000123456789|0001-2345-6789|출고 예정/);
   assert.equal(messages.length,2);
 });
 test('delivery reference alone, another user, recipient or storefront never authorizes order details',async()=>{
