@@ -1,4 +1,4 @@
-name: Check provider delivery stages and recipient overlap - read only
+name: Reconcile funding times with verification outcomes - aggregate only
 on:
   push:
     branches: [ops/delivery-link-audit-20261230]
@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - name: Check provider delivery stages and recipient overlap - read only
+      - name: Reconcile funding times with verification outcomes - aggregate only
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -58,34 +58,34 @@ jobs:
             }
             const kst=t=>new Date(Date.parse(t)+32400000).toISOString().slice(5,16).replace('T',' ');
 
-            function safe(value){
-             return String(value||'').replace(/\[[0-9]+\]/g,'').replace(/[A-Za-z0-9_.=-]{19,}/g,'[id]').replace(/\d{3,}/g,'#').replace(/(?:[0-9()-] *){5,}/g,'#').slice(0,200);
-            }
             (async()=>{
-             const rows=await getOrders(),buyers=new Set(rows.map(r=>phone(r.buyer_phone)));
-             const data={stats:{},unique:{},groups:[],phoneAffected:{},shape:{},auth:{},last4types:{},prefixes:{},tags:{},blocked:[]};
-             const result=await read('/messages/v4/list?'+new URLSearchParams({startDate:since,endDate:new Date().toISOString(),limit:'500'}));
-             const messages=Object.values(result.messageList||{}).filter(m=>m.type==='SMS'&&m.text?.includes('인증번호'));
-             const unique=new Set(),fail=new Set(),success=new Set(),miss=new Set();
-             for(const m of messages){
-               const to=phone(m.to), batch=buyers.has(to);
-               add(data.stats,[m.statusCode,m.status,m.country,batch?'matched':'other'].join('/'));
-               add(data.shape,[m.statusCode,safe(m.statusMessage),/^010\d{8}$/.test(to)?'standard':'other',to.length].join('/'));
-               add(data.tags,[m.statusCode,m.text.includes('[블랜드픽]')?'blend':m.text.includes('[산지픽]')?'sanji':'other'].join('/'));
-               if(batch){unique.add(to);if(m.statusCode==='4000')success.add(to);else fail.add(to);}
+             const data={};const opts=new URLSearchParams({startDate:since,endDate:new Date().toISOString(),limit:'500'});
+             const now=await read('/cash/v1/balance');
+             const hist=await read('/cash/v1/recharge-history?limit=3');
+             const times=(hist.historyList||[]).map(h=>Date.parse(h.dateCreated)).filter(t=>t>=Date.parse(since)).sort((a,b)=>b-a);
+             data.when=kst(Date.now()?new Date().toISOString():since);
+             data.funds={balance:now.balance,balanceOnly:now.balanceOnly,deposit:now.deposit,points:now.point,auto:now.autoRecharge,historyError:hist.failed,recent:times.map(t=>kst(new Date(t).toISOString()))};
+             const infos=await read('/messages/v4/groups?'+opts);
+             const messages=await read('/messages/v4/list?'+opts);
+             const orders=await getOrders(),numbers=new Set(orders.map(o=>phone(o.buyer_phone)));
+             const groups=infos.groupList||{};
+             const toCheck=Object.values(messages.messageList||{}).filter(m=>m.type==='SMS'&&String(m.text).includes('인증번호'));
+             const details={},recent={},failureContacts=new Set(),okContacts=new Set(),verify=[],failed=[];
+             for(const m of toCheck){
+              const buyer=numbers.has(phone(m.to)), g=groups[m.groupId]||{};
+              const insufficient=g.log?.some(l=>l.message?.includes('잔액이 부족'));
+              const status=insufficient?'balance':m.statusCode==='1011'?'format':m.statusCode==='4000'?'sent':g.status||'unknown';
+              const met=buyer?'buyer':'other';
+              add(details,met+'/'+status);
+              if(status==='balance'){failed.push(kst(m.dateCreated));if(buyer)failureContacts.add(m.to)}
+              if(status==='sent'&&buyer)okContacts.add(m.to);
+              if(times.length&&Date.parse(m.dateCreated)>=times[0])add(recent,met+'/'+status);
+              if(buyer&&status==='sent')verify.push(kst(m.dateCreated));
              }
-             for(const to of fail)if(!success.has(to))miss.add(to);
-             data.phoneAffected={batch:unique.size,ok:success.size,fail:fail.size,notOk:miss.size};
-             for(const code of ['2000','1011','4000']){
-               const ms=messages.filter(m=>m.statusCode===code);
-               const samples=[...new Set([ms[0],ms.at(-1),...(code==='2000'?[ms[Math.floor(ms.length/2)]]:[])])].filter(Boolean);
-               for(const m of samples){
-                 if(!/^G[A-Z0-9]+$/i.test(m.groupId))continue;
-                 const g=await read('/messages/v4/groups/'+m.groupId);
-                 const safeLogs=(g.log||g.logs||[]).slice(-4).map(l=>safe(l.message||l.reason||l.code));
-                 data.groups.push({code,time:kst(m.dateCreated),state:g.status,error:g.failed,logs:safeLogs,failed:safe(g.errorCode||g.reason),counts:g.count?{failed:g.count.failed,registered:g.count.registered,sent:g.count.sentTotal}:null});
-               }
-             }
+             data.summary={details,sinceRecharge:recent,firstFailure:failed.sort()[0],lastFailure:failed.at(-1),lastOK:verify.sort().at(-1),
+              failedNos:failureContacts.size,noSuccess:[...failureContacts].filter(to=>!okContacts.has(to)).length};
+             data.groups=infos.failed;
+             data.orders=orders.length;data.unshipped=orders.filter(o=>!o.tracking_number).length;
              report(data);
             })().catch(e=>{report({error:e.code||e.name});process.exitCode=1;}).finally(()=>pool.end());
             AUDIT
