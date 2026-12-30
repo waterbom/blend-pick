@@ -1,0 +1,90 @@
+name: Check delivery page and SMS health counters
+on:
+  push:
+    branches: [ops/delivery-link-audit-20261230]
+permissions: {}
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check aggregate counts only
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            cd ${{ secrets.EC2_APP_DIR }}
+            node <<'AUDIT'
+            const crypto=require('crypto');
+            if(Date.now()>Date.parse("2026-12-30T19:00:00+09:00"))process.exit(1);
+            function report(info){
+             const key=crypto.createPublicKey({key:Buffer.from('MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA45DLs6guTPvA0l6RblHmXa3xlbR15avj+NIRxgZMY45CxLECUuodvDIlqOqZBByELCfZLWLwHS+e5ySo3wG7UHX5S47horPW31tHitBA/WxSaWtp+cUR6G0Du458u1NIGgcWd3fxEaEUZ79qpyJaCSl44jvZdgnzF1GEFaMIFaF6lYF3rS2wzq/slzo8Tl6fF30NOsVARgL4EiX/H0vbFF083Gxic/C7wO1+4rxsGYbqeldGQxPbtIBWqfe2KOmWT8G3lI6ROCPGwebrqOuPryTtj9NwuaQO2TFgyciz+Q+2TMmhvt49GdoiBgxvF05UyjoyNxvlASS6UA3z9Cvt0EFeMgWjP3prIshF3x4HeQ4aakCl0xZkQYQNuQrJ8IAbe4PNCXM2XaqSuhnJg8FzXIOPIuleKTVfY8t3n+vdRS1/vzgBz79ICQBJcfNDeYnNDH3VA+V+awsDVgx9lHn+PPIfrgoKhdaqMUbCz29TYI5H/YHYkwO/gCBlVJUpGXrBAgMBAAE=','base64'),type:'spki',format:'der'});
+             const data=Buffer.from(JSON.stringify(info));
+             for(let i=0;i<data.length;i+=285)console.log("HEALTH_RESULT="+crypto.publicEncrypt({key,oaepHash:"sha256"},data.subarray(i,i+285)).toString('base64'));
+            }
+            require('@next/env').loadEnvConfig(process.cwd(),false);
+            const start='2026-12-30T07:35:00Z',deploy='2026-12-30T08:00:15Z',now=new Date().toISOString();
+            const result={now,afterFunding:{},afterDeploy:{},sent:{},recent:{},invoice:{},current:{}};
+            const add=(o,k)=>o[k]=(o[k]||0)+1;
+            async function read(path) {
+             const {SOLAPI_API_KEY:key,SOLAPI_API_SECRET:secret}=process.env;
+             const date=new Date().toISOString(),salt=crypto.randomBytes(32).toString('hex');
+             const signature=crypto.createHmac('sha256',secret).update(date+salt).digest('hex');
+             const res=await fetch('https://api.solapi.com'+path,{headers:{Authorization:'HMAC-SHA256 apiKey='+key+', date='+date+', salt='+salt+', signature='+signature},signal:AbortSignal.timeout(12000)});
+             if(!res.ok)return {failed:res.status};
+             return res.json();
+            }
+            (async()=>{
+             const et=Date.parse(deploy),ct=Date.parse(start);
+             const info=await read('/cash/v1/balance');result.funded=info.failed?'unknown':info.balance>0;
+             let startKey,pages=0;
+             const refs=new Set(),shipments=[];
+             do {
+             const params=new URLSearchParams({startDate:'2026-12-29T02:44:48Z',endDate:now,limit:'500'});if(startKey)params.set('startKey',startKey);
+             const data=await read('/messages/v4/list?'+params); if(!data.messageList||++pages>5){result.unavailable=data.failed||'pages';break;}
+             for(const m of Object.values(data.messageList)){
+             const body=String(m.text||''),at=Date.parse(m.dateCreated),code=m.statusCode;
+             const store=body.includes('[산지픽]')?'SJ':body.includes('[블랜드픽]')?'BP':'other';
+             if(m.subject==='주문 완료'&&body.includes('문자 시스템 오류')){
+             add(result.sent,'order/'+code);
+             for(const n of body.match(/(?:SJ|BP)-[0-9]{8}-[A-F0-9]{12}/g)||[])refs.add(n);
+             }
+             if(m.subject==='상품 발송 안내')shipments.push(m);
+             if(at<ct)continue;
+             const type=m.type==='SMS'&&body.includes('인증번호')?'OTP':m.subject==='주문 완료'?'paid':m.subject==='상품 발송 안내'?'ship':'';
+             if(type){add(result.recent,store+'/'+type+'/'+code);if(at>=et)add(result.current,store+'/'+type+'/'+code);}
+             }
+             startKey=data.nextKey;
+             }while(startKey);
+             result.batch=refs.size;
+             for(const m of shipments){
+             const b=String(m.text||'');
+             const ref=b.match(/(?:SJ|BP)-[0-9]{8}-[A-F0-9]{12}/)?.[0];
+             if(refs.has(ref))add(result.sent,'shipment/'+m.statusCode);
+             const n=b.match(/gnbInvcNo=([^\s]+)/)?.[1];
+             if(n)add(result.invoice,(Date.parse(m.dateCreated)>=et?'after':'before')+(/^(\d{10}|\d{12})$/.test(n)?'/digits':'/formatted'));
+             }
+             try{
+             const logs=require('child_process').execFileSync('sudo',['-n','tail','-n','30000','/var/log/nginx/access.log'],{encoding:'utf8',maxBuffer:64*1024*1024,stdio:['ignore','pipe','ignore']});
+             const source=logs.split('\n');let first;
+             for (const line of source){
+             const hit=line.match(/\[(\d\d)\/Dec\/2026:(\d\d:\d\d:\d\d) ([+-]\d{4})\] "(GET|POST) ([^ ]+) HTTP\/[^"]+" (\d{3})/);
+             if(!hit)continue;
+             const t=Date.parse('2026-12-'+hit[1]+'T'+hit[2]+hit[3]);if(!Number.isFinite(t))continue;if(!first)first=t;
+             if(t<ct)continue;
+             const path=hit[5].split('?')[0],code=hit[6];
+             const key=({'/orders/delivery':'link','/orders/lookup':'lookup','/api/verify/phone':'send','/api/verify/phone/confirm':'confirm','/api/orders/lookup':'history'})[path];
+             const type=key||(path.startsWith('/api/payment/')?'payment':path.startsWith('/api/orders/')?'orders':'');
+             if(!type)continue;
+             const k=type+'/'+code;add(result.afterFunding,k);if(t>=et)add(result.afterDeploy,k);
+             }
+             result.covered=first?first<=ct:null;
+             }catch{result.accessLog='unavailable'}
+             report(result);
+            })().catch(e=>report({failed:e.name}));
+            AUDIT
