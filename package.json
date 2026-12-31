@@ -24,6 +24,7 @@
     "test:account": "node --test tests/account-flow.cjs tests/account-followup.cjs",
     "test:dangung": "node --test --test-concurrency=1 tests/dangung-logic.cjs tests/dangung-db.cjs tests/dangung-routes.cjs tests/dangung-sms.cjs tests/dangung-pricing.cjs tests/dangung-booking-ui.cjs tests/dangung-party-room.cjs tests/dangung-party-reservation.cjs",
     "test:limen": "node --test --test-concurrency=1 tests/limen-db.cjs tests/limen-site.cjs",
+    "test:vieum": "node --test --test-concurrency=1 tests/vieum.cjs",
     "test:tracking-import": "node --test --test-concurrency=1 tests/tracking-import.cjs tests/shipping-flow.cjs tests/shipping-simulation.cjs",
     "test:product-sales": "node --test --test-concurrency=1 tests/product-sales.cjs tests/product-financials.cjs tests/option-margin.cjs tests/sanjipick-product-sales-report.cjs tests/sanjipick-supply-prices.cjs tests/sanjipick-sales-export.cjs tests/phone-format.cjs"
   },

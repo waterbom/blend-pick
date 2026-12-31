@@ -9,15 +9,17 @@ import { guestMessage, operatorMessage } from '@/lib/limen-messages.cjs';
 import { tossPayments, tossReady, TossError } from '@/lib/toss-api';
 
 // LIMEN 예약 API 공통 — 사이트·출처 확인, 브라우저 식별 쿠키, 카드 결제 연동, 문자 알림.
+// 다른 숙소도 같은 확인·결제·알림 과정을 쓴다. 숙소마다 다른 것(예약 원장·쿠키·결제 중복 방지 키·문자 문구)만 createStayServer 에 넘긴다.
 export const LIMEN_COOKIE = 'jshouse_guest';
 export const paymentReady = tossReady;
 // 블랜드픽과 같은 토스 결제 과정: 서버 승인 → 주문 조회(복구) → 취소·환불. 예약마다 고정된 중복 방지 키를 쓴다.
-export const stayService = service(pool, {
+/** key: 결제 중복 방지 키의 앞부분 — 한번 정하면 바꾸지 않는다 */
+const paymentOptions = (key: string) => ({
   payReady: tossReady,
   provider: {
     async confirm(data: { orderId: string; paymentKey: string; amount: number }) {
       try {
-        return await tossPayments('/confirm', data, `limen-confirm-${data.orderId}`);
+        return await tossPayments('/confirm', data, `${key}-confirm-${data.orderId}`);
       } catch (error) {
         if (error instanceof TossError && error.providerCode === 'ALREADY_PROCESSED_PAYMENT') return tossPayments(`/orders/${encodeURIComponent(data.orderId)}`);
         throw error;
@@ -25,7 +27,7 @@ export const stayService = service(pool, {
     },
     lookup: (id: string) => tossPayments(`/orders/${encodeURIComponent(id)}`),
     cancel: (paymentKey: string, amount: number, reason: string, id: string) =>
-      tossPayments(`/${encodeURIComponent(paymentKey)}/cancel`, { cancelReason: reason, cancelAmount: amount }, `limen-cancel-${id}`),
+      tossPayments(`/${encodeURIComponent(paymentKey)}/cancel`, { cancelReason: reason, cancelAmount: amount }, `${key}-cancel-${id}`),
   },
 });
 
@@ -46,13 +48,13 @@ export async function guard(request?: Request, admin = false) {
 }
 
 // 예약 신청자를 구분하는 브라우저 쿠키 (신청 중복 방지·내 신청 보기용)
-export async function owner(create = false) {
+async function ownerToken(cookie: string, create: boolean) {
   const jar = await cookies();
-  let token = jar.get(LIMEN_COOKIE)?.value;
+  let token = jar.get(cookie)?.value;
   if (!token || !/^[a-f0-9]{64}$/.test(token)) {
     if (!create) return null;
     token = randomBytes(32).toString('hex');
-    jar.set(LIMEN_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 180 * 86400 });
+    jar.set(cookie, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 180 * 86400 });
   }
   return token;
 }
@@ -77,7 +79,15 @@ export function failure(error: unknown) {
   return Response.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
+type StayServerOptions = {
+  key: string; name: string; cookie: string;
+  service: typeof service;
+  messages: { guestMessage: typeof guestMessage; operatorMessage: typeof operatorMessage };
+};
 type BookingRow = { id: string; guest_phone: string; [key: string]: unknown };
+export function createStayServer({ key, name, cookie, service, messages }: StayServerOptions) {
+const stayService = service(pool, paymentOptions(key));
+const owner = (create = false) => ownerToken(cookie, create);
 // 문자는 예약 처리와 별개로 최선을 다해 보낸다 — 실패해도 예약은 유지하고 결과만 기록한다.
 async function send(row: BookingRow, to: string, text: string, subject: string, kind: string) {
   if (!to || !smsConfigured()) return;
@@ -88,15 +98,22 @@ async function send(row: BookingRow, to: string, text: string, subject: string, 
     await stayService.note(row.id, 'sms_failed', { kind }).catch(() => {});
   }
 }
-export async function notifyGuest(row: BookingRow, kind: 'requested' | 'confirmed' | 'declined' | 'cancelled', config: Record<string, unknown> = {}) {
-  await send(row, row.guest_phone, guestMessage(row, kind, config), `LIMEN ${{ requested: '예약 신청 접수', confirmed: '예약 확정', declined: '예약 안내', cancelled: '예약 취소' }[kind]}`, `guest_${kind}`);
+async function notifyGuest(row: BookingRow, kind: 'requested' | 'confirmed' | 'declined' | 'cancelled', config: Record<string, unknown> = {}) {
+  await send(row, row.guest_phone, messages.guestMessage(row, kind, config), `${name} ${{ requested: '예약 신청 접수', confirmed: '예약 확정', declined: '예약 안내', cancelled: '예약 취소' }[kind]}`, `guest_${kind}`);
 }
-export async function notifyOperator(row: BookingRow, kind: 'requested' | 'paid' | 'cancel_requested' | 'guest_cancelled', config: { notifyPhone?: string }) {
-  await send(row, config.notifyPhone || '', operatorMessage(row, kind), 'LIMEN 예약 알림', `operator_${kind}`);
+async function notifyOperator(row: BookingRow, kind: 'requested' | 'paid' | 'cancel_requested' | 'guest_cancelled', config: { notifyPhone?: string }) {
+  await send(row, config.notifyPhone || '', messages.operatorMessage(row, kind), `${name} 예약 알림`, `operator_${kind}`);
 }
 // 결제 승인·환불로 예약 상태가 실제로 바뀐 경우에만 한 번 알린다
-export async function notifyPayment(result: { row: BookingRow; changed: string | null; config?: Record<string, unknown> }, guest = true) {
+async function notifyPayment(result: { row: BookingRow; changed: string | null; config?: Record<string, unknown> }, guest = true) {
   const config = result.config || {};
   if (result.changed === 'confirmed') await Promise.allSettled([notifyGuest(result.row, 'confirmed', config), notifyOperator(result.row, 'paid', config)]);
   else if (result.changed === 'cancelled' && guest) await notifyGuest(result.row, 'cancelled', config);
 }
+return { stayService, owner, notifyGuest, notifyOperator, notifyPayment };
+}
+export type StayServer = ReturnType<typeof createStayServer>;
+
+export const { stayService, owner, notifyGuest, notifyOperator, notifyPayment } = createStayServer({
+  key: 'limen', name: 'LIMEN', cookie: LIMEN_COOKIE, service, messages: { guestMessage, operatorMessage },
+});
