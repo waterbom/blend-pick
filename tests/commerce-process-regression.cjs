@@ -4,12 +4,12 @@ const {test,before,beforeEach,after}=require('node:test');
 const assert=require('node:assert/strict');const fs=require('node:fs');
 const {PGlite}=require('@electric-sql/pglite');const {NextRequest}=require('next/server');
 const {load}=require('./support/load.cjs');const setup=require('./support/integrity-schema.cjs');
-const db=new PGlite();let site='sanjipick',auth=true,hook=null,mutex=Promise.resolve();
+const db=new PGlite();let site='sanjipick',auth=true,phoneAuth=false,hook=null,mutex=Promise.resolve();
 const native=async(sql,p=[])=>{const r=await db.query(sql,p.map(v=>v instanceof Date?v.toISOString():v));return {...r,rowCount:r.affectedRows??r.rows.length};};
 const query=(sql,p=[])=>hook?hook(sql,p,native):native(sql,p);
 async function lock(){const prev=mutex;let release;mutex=new Promise(r=>release=r);await prev;return release;}
 const pool={query:async(...args)=>{const release=await lock();try{return await query(...args);}finally{release();}},connect:async()=>{const release=await lock();return {query,release};}};
-const mocks={'@/lib/db-shop':pool,'@/lib/db':{query:native},'next/headers':{cookies:async()=>({get:()=>auth?{value:'mock'}:undefined}),headers:async()=>new Headers({host:site==='sanjipick'?'sanjipick.blendpunch.com':'shop.blendpunch.com'})},'@/lib/auth':{verifyAdminToken:async()=>auth?{}:null,verifyToken:async()=>null},'@/lib/sms':{phoneVerifyOn:()=>false,smsConfigured:()=>false},'@/lib/phone-verify':{isPhoneVerified:async()=>false},'@/lib/inf-ref':{infRefFromCookie:()=>null}};
+const mocks={'@/lib/db-shop':pool,'@/lib/db':{query:native},'next/headers':{cookies:async()=>({get:()=>auth?{value:'mock'}:undefined}),headers:async()=>new Headers({host:site==='sanjipick'?'sanjipick.blendpunch.com':'shop.blendpunch.com'})},'@/lib/auth':{verifyAdminToken:async()=>auth?{}:null,verifyToken:async()=>null},'@/lib/sms':{phoneVerifyOn:()=>false,smsConfigured:()=>false},'@/lib/phone-verify':{isPhoneVerified:async()=>phoneAuth},'@/lib/inf-ref':{infRefFromCookie:()=>null}};
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const req=(path='/x',method='GET',body)=>new NextRequest('https://'+(site==='sanjipick'?'sanjipick':'shop')+'.blendpunch.com'+path,{method,headers:{host:(site==='sanjipick'?'sanjipick':'shop')+'.blendpunch.com','content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
 const api=path=>path==='admin/shipments/import'?shipmentApi(mocks):load('app/api/'+path+'/route.ts',mocks),ctx=n=>({params:Promise.resolve({id:id(n)})});
@@ -17,8 +17,8 @@ const originalFetch=global.fetch;const observations=[];
 function observe(name,value){observations.push({name,...value});console.log('OBSERVATION',JSON.stringify(observations.at(-1)));}
 mocks['@/lib/return-notify']={sendReturnRefundSMS:async()=>{throw Error('SMS blocked');}};
 mocks['@/lib/hotel-notify']={sendCancellationSMS:async()=>({ok:true})};
-before(async()=>{await setup(db,id);await db.exec("ALTER TABLE orders ADD COLUMN stay_check_in date; ALTER TABLE orders ADD COLUMN stay_check_out date; CREATE TABLE hotel_room_inventory(stay_date date,room_type text,booked int);");await db.exec(fs.readFileSync('scripts/admin-workflow.sql','utf8'));await db.exec(`ALTER TABLE order_returns ALTER COLUMN id SET DEFAULT gen_random_uuid(); ALTER TABLE order_returns ALTER COLUMN status SET DEFAULT 'requested'; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS detail text; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS items jsonb; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS photos jsonb; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS pickup_address text; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS pickup_detail text; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS fee_agreed boolean;`);});
-beforeEach(async()=>{site='sanjipick';auth=true;hook=null;global.fetch=async()=>{throw Error('UNMOCKED NETWORK BLOCKED');};await db.exec('TRUNCATE admin_dispatch_batches,payment_attempts,products_shop,product_options,product_addons,orders,order_items,settlements,campaign_costs,influencer_payouts,product_secret_links,order_refund_amounts,product_images,order_returns,order_return_events,hotel_room_inventory CASCADE');});
+before(async()=>{await setup(db,id);await db.exec("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS ship_date date; ALTER TABLE orders ADD COLUMN stay_check_in date; ALTER TABLE orders ADD COLUMN stay_check_out date; CREATE TABLE hotel_room_inventory(stay_date date,room_type text,booked int);");await db.exec(fs.readFileSync('scripts/admin-workflow.sql','utf8'));await db.exec(`ALTER TABLE order_returns ALTER COLUMN id SET DEFAULT gen_random_uuid(); ALTER TABLE order_returns ALTER COLUMN status SET DEFAULT 'requested'; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS detail text; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS items jsonb; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS photos jsonb; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS pickup_address text; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS pickup_detail text; ALTER TABLE order_returns ADD COLUMN IF NOT EXISTS fee_agreed boolean;`);});
+beforeEach(async()=>{site='sanjipick';auth=true;phoneAuth=false;hook=null;global.fetch=async()=>{throw Error('UNMOCKED NETWORK BLOCKED');};await db.exec('TRUNCATE admin_dispatch_batches,payment_attempts,products_shop,product_options,product_addons,orders,order_items,settlements,campaign_costs,influencer_payouts,product_secret_links,order_refund_amounts,product_images,order_returns,order_return_events,hotel_room_inventory CASCADE');});
 after(async()=>{global.fetch=originalFetch;if(process.env.ADMIN_REVIEW_OBSERVATIONS_PATH)fs.writeFileSync(process.env.ADMIN_REVIEW_OBSERVATIONS_PATH,JSON.stringify(observations,null,2));await db.close();});
 async function product(n=1,price=100000,stock=20){await query("INSERT INTO products_shop(id,name,category,price,stock,status,is_visible,shipping_type,shipping_cost,supply_price,influencer_rate,influencer_id,tax_type) VALUES($1,$2,$6,$3,$4,'active',true,'free',0,20000,10,$5,'taxable')",[id(n),'상품'+n,price,stock,id(999),site==='sanjipick'?'산지픽':'기타']);}
 async function order(n=10,total=100000,status='paid',pid=1){await query("INSERT INTO orders(id,site,order_type,order_number,paid_at,status,total_amount,shipping_fee,payment_key,payment_method,influencer_id,influencer_name,commission_rate) VALUES($1,'sanjipick','shop',$2,NOW(),$3,$4,0,$5,'계좌이체',$6,'테스트 인플루언서',10)",[id(n),'ORDER'+n,status,total,'mock-'+n,id(999)]);if(pid!==null)await query("INSERT INTO order_items(order_id,product_id,product_ref,product_name,quantity,unit_price,supply_price,tax_type) VALUES($1,$2,$2,$3,1,$4,20000,'taxable')",[id(n),id(pid),'상품'+pid,total]);}
@@ -31,6 +31,90 @@ function mockApprove(){let calls=0;global.fetch=async(url,opts)=>{calls++;const 
 
 
 
+async function preparingOrders(scope, numbers) {
+  site=scope; await product();
+  for(const n of numbers) await order(n);
+  await query('UPDATE orders SET site=$1,buyer_name=$2,buyer_phone=$3,addr_zipcode=$4,addr_address=$5',[site,'격리테스트','01000000000','12345','테스트 주소']);
+  return await load('lib/admin-dispatch.ts',mocks).confirmDispatch(site,id(501),numbers.map(id));
+}
+const handoff = data => api('admin/dispatches').POST(req('/api/admin/dispatches','POST',{action:'handoff',...data}));
+const customerCancel = n => api('orders/[id]/cancel').POST(req('/api/orders/'+id(n)+'/cancel','POST'),ctx(n));
+function mockCancel(n) {
+  return Response.json({paymentKey:'mock-'+n,totalAmount:100000,balanceAmount:0,status:'CANCELED'});
+}
+for(const scope of ['blendpick','sanjipick']){
+ test(`${scope}: scoped handoff moves only exported orders to cancellation review`,async()=>{
+  const batch=await preparingOrders(scope,[10,11,12,13]);phoneAuth=true;
+  await query("UPDATE products_shop SET supplier_name='테스트 공급사'");
+  await query("UPDATE order_items SET ship_date=CASE WHEN order_id=ANY($1::uuid[]) THEN '2026-12-22'::date ELSE '2026-12-23'::date END",[[id(10),id(12)]]);
+  const opts={batch_id:batch.id,shipDate:'2026-12-22',supplier:'테스트 공급사'};
+  const preview=await api('admin/dispatches').POST(req('/x','POST',{action:'download',orderIds:[id(10)],shipDate:opts.shipDate,supplier:opts.supplier}));
+  assert.equal((await preview.json()).snapshot.length,1);
+  assert.equal((await query('SELECT dispatch_handoff_at FROM orders WHERE id=$1',[id(10)])).rows[0].dispatch_handoff_at,null);
+  let providerCalls=0;global.fetch=async()=>{providerCalls++;return mockCancel(10);};
+  assert.equal((await (await customerCancel(10)).json()).status,'cancelled');
+  const release=await handoff(opts);assert.equal(release.status,200);
+  const payload=await release.json();
+  assert.deepEqual(payload.snapshot.map(o=>o.order_number),['ORDER12']);
+  assert.deepEqual(payload.snapshot[0].items.map(i=>i.dispatch_line_number),['ORDER12-L001']);
+  assert.equal(payload.snapshot[0].total_amount,null);
+  assert.equal(payload.excluded.length,3);
+  const records=()=>query('SELECT order_number,dispatch_handoff_at FROM orders WHERE dispatch_handoff_at IS NOT NULL ORDER BY order_number');
+  const before=(await records()).rows;assert.deepEqual(before.map(o=>o.order_number),['ORDER12']);
+  const repeated=await handoff(opts);assert.equal(repeated.status,200);
+  assert.deepEqual((await records()).rows,before);
+  for(let i=0;i<2;i++) assert.equal((await (await customerCancel(12)).json()).status,'cancel_requested');
+  assert.equal(providerCalls,1);
+  const masked=await load('lib/order-cancel.ts',mocks).cancelShopOrder(id(12),'격리 테스트',{site,requireCancelRequest:true});
+  assert.equal(masked.httpStatus,409);assert.equal(providerCalls,1);
+  global.fetch=async()=>{providerCalls++;return mockCancel(12);};
+  const approved=await load('lib/order-cancel.ts',mocks).cancelShopOrder(id(12),'격리 테스트',{site,requireCancelRequest:true,dispatchStopConfirmed:true});
+  assert.equal(approved.refunded,true);assert.equal(providerCalls,2);
+  const old=(await handoff(opts));assert.equal((await old.json()).snapshot.length,0);
+  assert.equal((await query("SELECT count(*)::int n FROM orders WHERE status='preparing'")).rows[0].n,2);
+ });
+}
+test('handoff scope and access guards leave every order untouched',async()=>{
+ const b=await preparingOrders('sanjipick',[10]);
+ auth=false;assert.equal((await handoff({batch_id:b.id})).status,401);auth=true;
+ site='blendpick';assert.equal((await handoff({batch_id:b.id})).status,404);
+ assert.equal((await handoff({orderIds:[id(10)]})).status,404);site='sanjipick';
+ assert.equal((await handoff({orderIds:[id(10)],shipDate:'2026-02-30'})).status,400);
+ const mismatched=new NextRequest('https://sanjipick.blendpunch.com/api/admin/dispatches',{method:'POST',headers:{host:'sanjipick.blendpunch.com',origin:'https://shop.blendpunch.com','content-type':'application/json'},body:JSON.stringify({action:'handoff',batch_id:b.id})});
+ assert.equal((await api('admin/dispatches').POST(mismatched)).status,403);
+ assert.equal((await query('SELECT dispatch_handoff_at FROM orders')).rows[0].dispatch_handoff_at,null);
+});
+test('handoff excludes a refund already in flight or unresolved, then excludes the refunded order',async()=>{
+ const b=await preparingOrders('blendpick',[10,11]);phoneAuth=true;
+ let reached, release;const inFlight=new Promise(r=>reached=r),unblock=new Promise(r=>release=r);
+ global.fetch=async()=>{reached();await unblock;throw new Error('Fictional provider timeout');};
+ const cancel=customerCancel(10);
+ const outcome=await Promise.race([inFlight.then(()=>true),cancel.then(()=>false)]);assert.equal(outcome,true);
+ try {
+   const r=await handoff({batch_id:b.id});
+   assert.deepEqual((await r.json()).snapshot.map(o=>o.order_number),['ORDER11']);
+ } finally {release();}
+ assert.ok((await cancel).status>=400);
+ const unresolved=await handoff({batch_id:b.id});assert.deepEqual((await unresolved.json()).snapshot.map(o=>o.order_number),['ORDER11']);
+ assert.equal((await query('SELECT stock FROM products_shop')).rows[0].stock,20);
+ global.fetch=async()=>mockCancel(10);
+ assert.equal((await (await customerCancel(10)).json()).status,'cancelled');
+ assert.deepEqual((await (await handoff({batch_id:b.id})).json()).snapshot.map(o=>o.order_number),['ORDER11']);
+});
+test('handoff after the initial customer read still routes to review at the locked refund check',async()=>{
+ await preparingOrders('sanjipick',[10]);phoneAuth=true;
+ let swapped=false;
+ hook=async(sql,p,next)=>{
+   const r=await next(sql,p);
+   if(!swapped&&sql.startsWith("SELECT * FROM orders WHERE id=$1 AND order_type")) {
+     swapped=true;await next('UPDATE orders SET dispatch_handoff_at=NOW() WHERE id=$1',[id(10)]);
+   }
+   return r;
+ };
+ assert.equal((await (await customerCancel(10)).json()).status,'cancel_requested');
+ assert.equal(swapped,true);
+ assert.equal((await query('SELECT count(*)::int n FROM refund_operations')).rows[0].n,0);
+});
 // Regression coverage: real routes and a disposable database, no production access.
 for(const scope of ['blendpick','sanjipick']){
  test(`${scope}: dispatch download must exclude a subsequently cancelled order`,async()=>{

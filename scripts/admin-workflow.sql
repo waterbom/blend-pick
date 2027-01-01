@@ -37,3 +37,6 @@ CREATE TABLE IF NOT EXISTS admin_category_events(
  action text NOT NULL,affected_products int NOT NULL DEFAULT 0,created_at timestamptz NOT NULL DEFAULT NOW()
 );
 INSERT INTO product_categories(name,site) VALUES ('산지픽 농산물','sanjipick'),('산지픽 해산물','sanjipick') ON CONFLICT(name) DO NOTHING;
+
+-- Preparing a batch or downloading a preview does not start external handoff.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispatch_handoff_at timestamptz;

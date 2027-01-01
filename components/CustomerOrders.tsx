@@ -165,7 +165,7 @@ export default function CustomerOrders({ orders, sanjiBase, query }: { query?:Ac
                           </a>
                         )}
                         {["paid", "confirmed", "preparing", "shipped"].includes(order.status) && (
-                          <CancelOrderButton orderId={order.id} status={order.status} dispatched={!!(order.shipped_kst || order.tracking_number?.trim() || order.delivered_kst)} />
+                          <CancelOrderButton orderId={order.id} status={order.status} dispatched={!!(order.dispatch_review || order.shipped_kst || order.tracking_number?.trim() || order.delivered_kst)} />
                         )}
                         {(["shipped", "delivered", "exchange_completed"].includes(order.status) || order.has_returnable_items) &&
                           !(order.latest_return && ["requested", "collecting"].includes(order.latest_return.status)) && (

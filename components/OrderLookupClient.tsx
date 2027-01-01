@@ -12,6 +12,7 @@ interface LookupOrder {
   order_type: "shop" | "campaign" | "hotel";
   status: string;
   has_returnable_items?: boolean;
+  dispatch_review?: boolean;
   total_amount: number;
   tracking_company: string | null;
   tracking_number: string | null;
@@ -58,15 +59,15 @@ export default function OrderLookupClient() {
   }
 
   function needsCancelReview(o: LookupOrder) {
-    return o.status === "shipped" || !!(o.shipped_kst || o.delivered_kst || o.tracking_number?.trim());
+    return o.status === "shipped" || !!(o.dispatch_review || o.shipped_kst || o.delivered_kst || o.tracking_number?.trim());
   }
 
-  // 비회원 주문 취소 — 발송 전엔 즉시 전액 환불, 운송장 등록 후엔 취소 요청 접수
+  // 외부 전달 전에는 즉시 취소, 전달·발송 후에는 확인 요청.
   async function handleCancel(o: LookupOrder) {
     const instant = !needsCancelReview(o);
     const msg = instant
       ? "주문을 취소할까요?\n토스에서 결제 취소가 확인되면 바로 주문이 취소됩니다."
-      : "취소 요청을 보낼까요?\n\n배송이 시작되어 관리자가 출고 중지 또는 회수 여부를 확인한 뒤 환불됩니다.";
+      : "취소 요청을 보낼까요?\n\n출고 준비가 진행 중입니다. 출고 중지 또는 회수 여부를 확인한 뒤 환불됩니다.";
     if (!confirm(msg)) return;
     setCancelling(o.id);
     try {
@@ -154,7 +155,7 @@ export default function OrderLookupClient() {
                       배송지 · {o.recipient_name} · {o.addr_address}{o.addr_detail ? ` ${o.addr_detail}` : ""}
                     </p>
                   )}
-                  {(o.shipped_kst || o.delivered_kst) && (
+                  {(o.dispatch_review || o.shipped_kst || o.delivered_kst) && (
                     <p className="ds-mono text-[11px] mt-1" style={{ color: "#8B927F" }}>
                       {o.shipped_kst ? `발송 ${o.shipped_kst}` : ""}{o.shipped_kst && o.delivered_kst ? " · " : ""}{o.delivered_kst ? `배송완료 ${o.delivered_kst}` : ""}
                     </p>
@@ -170,7 +171,7 @@ export default function OrderLookupClient() {
                           {carrierName(o.tracking_company)} 배송 조회
                         </a>
                       )}
-                      {/* 발송 전엔 즉시 취소, 발송 후엔 취소 요청 — 회원 마이페이지와 같은 정책 */}
+                      {/* 외부 전달이나 발송 이후에는 취소 요청 — 회원 마이페이지와 같은 정책 */}
                       {!isHotel && ["paid", "confirmed", "preparing", "shipped"].includes(o.status) && (
                         <button onClick={() => handleCancel(o)} disabled={cancelling === o.id}
                           className="text-xs px-3.5 py-2 disabled:opacity-50"

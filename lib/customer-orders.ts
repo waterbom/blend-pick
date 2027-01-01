@@ -15,6 +15,7 @@ export async function getOrders(userId: string, site: SiteKey, query?:AccountQue
       `SELECT
         o.id, o.order_number, o.total_amount, o.status, o.paid_at,
         o.tracking_company, o.tracking_number,
+        (to_jsonb(o)->>'dispatch_handoff_at' IS NOT NULL) AS dispatch_review,
         o.recipient_name, o.buyer_name, o.addr_address, o.addr_detail,
         to_char(o.shipped_at   AT TIME ZONE 'Asia/Seoul', 'MM/DD') AS shipped_kst,
         to_char(o.delivered_at AT TIME ZONE 'Asia/Seoul', 'MM/DD') AS delivered_kst,

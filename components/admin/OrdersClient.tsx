@@ -48,7 +48,7 @@ export interface Order {
   influencer_name: string | null;
   link_code?: string | null; // 비밀링크(링크가)로 결제된 주문이면 그 코드
   created_at: string;
-  paid_at?: string | null; payment_verified?: boolean; pending_refunds?: boolean; sales_channel?: string;
+  dispatch_handoff_at?: string | null; paid_at?: string | null; payment_verified?: boolean; pending_refunds?: boolean; sales_channel?: string;
   items: OrderItem[];
 }
 
@@ -262,7 +262,7 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
     const rows = toOrderRows(b.snapshot, false, true, shipDate);
     if (!rows.length) { alert("선택한 출고일·공급사에 발주할 상품이 없습니다."); return; }
     if (new Set(rows.map(row => row[3])).size !== rows.length) throw Error("발주번호가 중복되었습니다. 주문을 확인한 뒤 다시 다운로드해주세요.");
-    await downloadXlsx(shipDate ? `출고_${shipDate}_${filename}` : filename, [...COLUMNS, "원주문번호"], rows, "발주");
+    await downloadXlsx(shipDate ? `출고_${shipDate}_${filename}` : filename, [...COLUMNS, "원주문번호"], rows, filename.startsWith("미리보기") ? "미리보기(전달 금지)" : "발주");
   }
   async function handleDownloadOnly() {
     if (!selected.size) return;
@@ -274,23 +274,38 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
     } catch(e) { alert(apiErrorMessage(e, "파일을 받지 못했습니다.")); }
   }
   async function downloadShipDate(){
-    if (!(shipDate || supplier) || !selected.size || acting) return;
+    if (!selected.size || acting) return;
     setActing(true);
     try {
       const r=await fetch("/api/admin/dispatches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"download",orderIds:[...selected],shipDate:shipDate||undefined,supplier:supplier||undefined})});
       const b=await readApiJson(r);
       if(!r.ok) throw Error(apiErrorMessage(b));
-      await saveDispatchDownload(b,"공급사_발주.xlsx");
+      await saveDispatchDownload(b,"미리보기_전달금지.xlsx");
     } catch(e) { alert(apiErrorMessage(e,"출고 파일을 만들지 못했습니다.")); }
     finally { setActing(false); }
   }
   async function downloadBatch(id:string){
-    try{const r=await fetch(`/api/admin/dispatches?id=${id}${shipDate ? "&shipDate="+encodeURIComponent(shipDate) : ""}${supplier ? "&supplier="+encodeURIComponent(supplier) : ""}`);const b=await readApiJson(r);if(!r.ok)throw Error(apiErrorMessage(b));await saveDispatchDownload(b,`발주확정_${id.slice(0,8)}.xlsx`);}
+    try{const r=await fetch(`/api/admin/dispatches?id=${id}${shipDate ? "&shipDate="+encodeURIComponent(shipDate) : ""}${supplier ? "&supplier="+encodeURIComponent(supplier) : ""}`);const b=await readApiJson(r);if(!r.ok)throw Error(apiErrorMessage(b));await saveDispatchDownload(b,`미리보기_전달금지_${id.slice(0,8)}.xlsx`);}
     catch(e){alert(apiErrorMessage(e, "파일을 받지 못했습니다. 발주 이력에서 다시 다운로드해주세요."));}
+  }
+  async function downloadForHandoff(batchId?: string) {
+    if (acting || (!batchId && !selected.size)) return;
+    const scope = [shipDate || '출고일 전체', supplier || '공급사 전체'].join(' · ');
+    if (!confirm(`${scope}\n지금 공급사·택배사에 전달할 때만 계속하세요. 파일에 담긴 주문은 취소 시 출고 여부를 확인합니다. 자동 전송은 되지 않으며 이미 접수한 행은 다시 접수하지 마세요.`)) return;
+    setActing(true);
+    try {
+      const target = batchId ? {batch_id:batchId} : {orderIds:[...selected]};
+      const r = await fetch("/api/admin/dispatches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"handoff",...target,shipDate:shipDate||undefined,supplier:supplier||undefined})});
+      const b = await readApiJson(r);
+      if (!r.ok) throw Error(apiErrorMessage(b));
+      await saveDispatchDownload(b,batchId ? `전달용_${batchId.slice(0,8)}.xlsx` : "전달용_발주.xlsx");
+    } catch (e) {
+      alert(apiErrorMessage(e,"전달 결과를 확인하지 못했습니다. 이전 파일은 쓰지 말고, 이미 접수한 행을 확인한 뒤 같은 범위에서 다시 받으세요."));
+    } finally { await load(); setActing(false); }
   }
   async function handleDispatch(){
     if (selectedAction !== "dispatch") { alert("발주 가능한 주문만 선택해주세요."); return; }
-    const ids=[...selected].sort();if(!ids.length||!confirm(`${ids.length}건을 발주 확정할까요? ${shipDate ? "주문 전체가 배송준비로 이동하며 파일에는 "+shipDate+" 출고 상품만 담깁니다. 다른 날짜의 상품은 해당 날짜로 조회해 내려받으세요." : "확정 후 배송준비로 이동합니다."} 공급사 전송은 별도로 진행해주세요.`))return;
+    const ids=[...selected].sort();if(!ids.length||!confirm(`${ids.length}건을 발주 확정할까요? ${shipDate ? "주문 전체가 배송준비로 이동하며 파일에는 "+shipDate+" 출고 상품만 담깁니다. 다른 날짜의 상품은 해당 날짜로 조회해 내려받으세요." : "확정 후 배송준비로 이동합니다."} 확정 후 미리보기를 받습니다. 외부 전달 직전에는 ‘전달 시작 · 엑셀’을 눌러주세요.`))return;
     if(pendingDispatch.current&&JSON.stringify(pendingDispatch.current.ids)!==JSON.stringify(ids)){alert("이전 요청 결과부터 발주 이력에서 확인해주세요. 같은 주문 선택으로 다시 시도할 수 있습니다.");return;}
     const request=pendingDispatch.current??{key:crypto.randomUUID(),ids};pendingDispatch.current=request;setActing(true);
     try{const r=await fetch("/api/admin/dispatches",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_key:request.key,orderIds:request.ids})});const b=await readApiJson(r);if(!r.ok){if(r.status<500)pendingDispatch.current=null;throw Error(apiErrorMessage(b, "발주에 실패했습니다."));}pendingDispatch.current=null;await load();await loadBatches();await downloadBatch(b.id);}
@@ -299,7 +314,7 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
   }
   const actionButton = () => {
     if (selected.size === 0) return null;
-    if(selectedAction==="dispatch")return <button disabled={acting} onClick={handleDispatch} className="bg-[#2D5A27] hover:bg-[#244B1F] text-white text-sm font-bold px-4 py-2 rounded-none transition-colors disabled:opacity-50">{acting?"확정 중…":`발주 확정 · 엑셀 (${selected.size}건)`}</button>;
+    if(selectedAction==="dispatch")return <button disabled={acting} onClick={handleDispatch} className="bg-[#2D5A27] hover:bg-[#244B1F] text-white text-sm font-bold px-4 py-2 rounded-none transition-colors disabled:opacity-50">{acting?"확정 중…":`발주 확정 · 미리보기 (${selected.size}건)`}</button>;
     // 취소요청 탭 — 배송관리와 같은 3버튼 (전액 환불 / 배송비 차감 / 반려)
     if (selectedAction === "cancel") return (
       <div className="flex items-center gap-2 flex-wrap">
@@ -349,8 +364,11 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
         {<div className="ops-selection-bar" aria-live="polite">
           <span>{visibleOrders.length}건 표시{selected.size ? ` · ${selected.size}건 선택` : ' · 주문번호를 누르면 요약을 볼 수 있습니다'}</span>
           {actionButton()}
-          {(shipDate||supplier)&&visibleOrders.some(o=>selected.has(o.id)&&o.status==="preparing")&&<button disabled={acting} onClick={downloadShipDate} className="ops-button">{shipDate} {supplier} 발주 엑셀 · 배송준비 건</button>}
-          {(shipDate||supplier)&&<small>발주 엑셀에는 선택한 출고일·공급사의 상품만 포함됩니다. {supplier && "공급사별 파일에서는 주문 전체 금액을 제외합니다. "}발주 확정과 송장 상태는 주문 단위입니다.</small>}
+          {visibleOrders.some(o=>selected.has(o.id)&&o.status==="preparing")&&<>
+            <button disabled={acting} onClick={downloadShipDate} className="ops-button">발주 미리보기</button>
+            <button disabled={acting} onClick={()=>downloadForHandoff()} className="ops-button">전달 시작 · 엑셀</button>
+          </>}
+          {(shipDate||supplier)&&<small>엑셀에는 선택한 출고일·공급사의 상품만 포함됩니다. {supplier && "공급사별 파일에서는 주문 전체 금액을 제외합니다. "}취소 확인은 주문 단위입니다.</small>}
           {selected.size>0 && <button onClick={handleDownloadOnly} disabled={acting} className="ops-button">선택 주문 목록 다운로드</button>}
           {selectedAction==='mixed' && <span className="ops-warning">일괄 처리는 같은 처리 단계의 주문만 선택해주세요.</span>}
         </div>}
@@ -366,16 +384,16 @@ export default function OrdersClient({ sharedOrders, onChanged, initialInsight=n
               <td>{o.items.length ? o.items.filter(it=>(!shipDate||it.expected_ship_date?.slice(0,10)===shipDate)&&(!supplier||it.supplier_name===supplier)).map((it,i)=><div key={it.id||i} className="ops-order-item"><strong>{it.product_name}</strong><span className="ops-meta">{it.option_label||'기본 구성'} · {it.quantity}개{it.expected_ship_date && <strong className={shipDate===it.expected_ship_date?"text-green-800":""}> · {it.expected_ship_date} 출고</strong>}{it.supplier_name ? ` · ${it.supplier_name}` : ''}</span></div>):<span className="ops-warning">상품 정보 없음</span>}</td>
               <td><strong>{o.buyer_name}</strong><span className="ops-meta">{formatPhone(o.buyer_phone)}</span>{((o.recipient_name && o.recipient_name!==o.buyer_name)||(o.recipient_phone && o.recipient_phone!==o.buyer_phone))&&<span className="ops-meta">수령 {o.recipient_name||o.buyer_name} · {formatPhone(o.recipient_phone||o.buyer_phone)}</span>}</td>
               <td className="ops-nowrap"><strong>{Number(o.total_amount).toLocaleString()}원</strong><span className="ops-meta">{isCampaign(o)?'공동구매':'일반 상품'} · {(o.sales_channel??(o.link_code?'non_display':'display'))==='non_display'?'비전시':'전시'}</span>{o.influencer_name&&<span className="ops-meta">@{o.influencer_name}</span>}</td>
-              <td><span className={`ops-status ${STATUS_STYLE[o.status]||'bg-gray-100 text-gray-500'}`}>{STATUS_LABEL[o.status]||o.status}</span>{needsCheck&&<p className="ops-warning">{dispatchIssues(o).join(' · ')}</p>}{orderQueue(o)==='ready'&&<span className="ops-meta">발주 가능</span>}</td>
+              <td><span className={`ops-status ${STATUS_STYLE[o.status]||'bg-gray-100 text-gray-500'}`}>{STATUS_LABEL[o.status]||o.status}</span>{needsCheck&&<p className="ops-warning">{dispatchIssues(o).join(' · ')}</p>}{orderQueue(o)==='ready'&&<span className="ops-meta">발주 가능</span>}{o.dispatch_handoff_at&&["preparing","cancel_requested"].includes(o.status)&&<span className="ops-meta">외부 전달 시작</span>}</td>
               <td><div className="ops-row-actions"><Link href={`/admin/orders/${o.id}`}>상세</Link>{["exchange_requested","return_requested"].includes(o.status)&&<Link href={`/admin/shipments?tab=${o.status}`}>요청 처리 →</Link>}{CANCELLABLE.includes(o.status)&&<button onClick={()=>handleCancelOne(o)} disabled={acting} className="ops-danger">취소</button>}</div></td>
             </tr>;
           })}</tbody>
          </table></div>}
       </section>
       <section className="ops-dispatch-history" aria-label="최근 발주 확정 이력">
-        <div className="ops-section-heading"><h2>최근 발주 확정</h2><span>확정 이력에서 현재 출고 가능 여부를 다시 확인한 뒤 엑셀을 받습니다.</span></div>
-        {!batches.length ? <p className="ops-meta">표시할 발주 이력이 없습니다.</p> : <div className="ops-history-recent">{batches.slice(0,3).map(b=><div key={b.id}><span>{new Date(b.created_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · <b>{b.order_count}건</b></span><button className="ops-text-button" onClick={()=>downloadBatch(b.id)}>엑셀 다시 받기 ↓</button></div>)}</div>}
-        {batches.length>3&&<details className="ops-details"><summary>이전 발주 이력 {batches.length-3}건 더 보기</summary>{batches.slice(3).map(b=><div key={b.id} className="ops-history-row"><span>{new Date(b.created_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · {b.order_count}건</span><button className="ops-text-button" onClick={()=>downloadBatch(b.id)}>다시 받기 ↓</button></div>)}</details>}
+        <div className="ops-section-heading"><h2>최근 발주 확정</h2><span>미리보기는 내부 확인용입니다. 공급사·택배사에 넘기기 직전에 ‘전달 시작 · 엑셀’로 최신 파일을 받으세요.</span></div>
+        {!batches.length ? <p className="ops-meta">표시할 발주 이력이 없습니다.</p> : <div className="ops-history-recent">{batches.slice(0,3).map(b=><div key={b.id}><span>{new Date(b.created_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · <b>{b.order_count}건</b></span><button disabled={acting} className="ops-text-button" onClick={()=>downloadBatch(b.id)}>미리보기 ↓</button><button disabled={acting} className="ops-text-button" onClick={()=>downloadForHandoff(b.id)}>전달 시작 · 엑셀 ↓</button></div>)}</div>}
+        {batches.length>3&&<details className="ops-details"><summary>이전 발주 이력 {batches.length-3}건 더 보기</summary>{batches.slice(3).map(b=><div key={b.id} className="ops-history-row"><span>{new Date(b.created_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · {b.order_count}건</span><button disabled={acting} className="ops-text-button" onClick={()=>downloadBatch(b.id)}>미리보기 ↓</button><button disabled={acting} className="ops-text-button" onClick={()=>downloadForHandoff(b.id)}>전달 시작 · 엑셀 ↓</button></div>)}</details>}
       </section>
     </div>
   );

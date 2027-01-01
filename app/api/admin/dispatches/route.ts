@@ -4,15 +4,23 @@ import { cookies } from 'next/headers';
 import { verifyAdminToken } from '@/lib/auth';
 import { currentAdminSite } from '@/lib/admin-site';
 import shopPool from '@/lib/db-shop';
-import { confirmDispatch, currentDispatchExport, DispatchError } from '@/lib/admin-dispatch';
+import { confirmDispatch, currentDispatchExport, startDispatchHandoff, DispatchError } from '@/lib/admin-dispatch';
 async function authorized() { const t = (await cookies()).get('admin_token')?.value; return t && await verifyAdminToken(t); }
 async function handlePOST(req: Request) {
     if (!await authorized())
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     try {
         const b = await readJsonObject(req);
-        if (b.action === 'download') return NextResponse.json(await currentDispatchExport((await currentAdminSite()).key,b.orderIds,undefined,b.shipDate,b.supplier));
-        return NextResponse.json(await confirmDispatch((await currentAdminSite()).key, b.request_key, b.orderIds));
+        const site = (await currentAdminSite()).key;
+        if (b.action === 'download') return NextResponse.json(await currentDispatchExport(site,b.orderIds,undefined,b.shipDate,b.supplier));
+        if (b.action === 'handoff') {
+            const origin = req.headers.get('origin');
+            if (req.headers.get('sec-fetch-site') === 'cross-site' || (origin && !['https://','http://'].some(protocol=>origin===protocol+(req.headers.get('host') ?? ''))))
+                return NextResponse.json({error:'관리자 페이지에서 다시 시도해주세요.'},{status:403});
+            return NextResponse.json(await startDispatchHandoff(site,b.orderIds,b.batch_id,b.shipDate,b.supplier), {headers:{'Cache-Control':'no-store'}});
+        }
+        if (b.action !== undefined) return NextResponse.json({error:'지원하지 않는 발주 작업입니다.'},{status:400});
+        return NextResponse.json(await confirmDispatch(site, b.request_key, b.orderIds));
     }
     catch (e) {
         return apiErrorResponse(e, { error: e instanceof DispatchError ? e.message : '발주 결과를 확인하지 못했습니다. 이력에서 확인 후 같은 요청으로 다시 시도해주세요.' }, { status: e instanceof DispatchError ? e.status : 500 });

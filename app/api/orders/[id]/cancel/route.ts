@@ -8,7 +8,7 @@ import { cancelShopOrder } from "@/lib/order-cancel";
 import { isPhoneVerified } from "@/lib/phone-verify";
 
 // POST /api/orders/[id]/cancel
-// 배송준비까지 즉시 환불. 발송 기록이 있으면 관리자 확인 후 환불.
+// 외부 전달이나 발송 기록이 없는 주문은 즉시 환불.
 // 권한: 로그인 회원(주문 소유자) 또는 휴대폰 인증(phone_verified 쿠키)된 비회원(주문 번호의 결제 휴대폰과 일치)
 async function handlePOST(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const cookieStore = await cookies();
@@ -40,8 +40,9 @@ async function handlePOST(_: Request, { params }: { params: Promise<{ id: string
   }
 
   // shipped(운송장 등록됨)까지는 취소 "요청" 가능 — 실제 출고 여부는 관리자가 확인 후 승인/반려
+  if (order.status === "cancel_requested") return NextResponse.json({ok:true,status:'cancel_requested',message:'이미 접수된 취소 요청입니다. 출고 여부를 확인 중입니다.'});
   const UNCANCELLABLE = ["delivered", "cancelled", "exchange_requested",
-    "exchange_completed", "return_requested", "return_completed", "cancel_requested"];
+    "exchange_completed", "return_requested", "return_completed"];
 
   if (UNCANCELLABLE.includes(order.status)) {
     return NextResponse.json({ error: "이미 배송이 완료되어 취소할 수 없습니다. 교환·반품 신청을 이용해주세요." }, { status: 400 });
